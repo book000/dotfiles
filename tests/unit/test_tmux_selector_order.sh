@@ -37,7 +37,6 @@ EOF
 cat > "$TEST_DIR/bin/fzf" <<'EOF'
 #!/bin/bash
 
-printf '%s\n' "$@" > "$TMUX_FZF_ARGS"
 cat > "$TMUX_FZF_CAPTURE"
 IFS= read -r selected < "$TMUX_FZF_CAPTURE"
 printf '%s\n' "$selected"
@@ -59,7 +58,6 @@ export TMUX_MIN_WIDTH=999
 export TMUX_SESSION_DELAY=0
 export TMUX_TEST_SESSIONS="$TEST_DIR/sessions"
 export TMUX_FZF_CAPTURE="$TEST_DIR/fzf-input"
-export TMUX_FZF_ARGS="$TEST_DIR/fzf-args"
 export TMUX_TEST_ATTACHED="$TEST_DIR/attached"
 
 # shellcheck disable=SC1090,SC1091
@@ -116,7 +114,7 @@ run_case \
   $'agentctl-z\ncustom-a' \
   'agentctl-z'
 
-# --- 入力ガード（クライアントの自動入力が fzf に渡らないこと）---
+# --- 代替画面の切り替えを fzf より前に出す（クライアントの注入を発動させない）---
 
 fail() {
   echo "❌ $1 failed"
@@ -125,182 +123,72 @@ fail() {
   exit 1
 }
 
-# 1,932 バイト相当の注入パターン: ` {` + CR で始まり、行末はすべて CR
-make_injection() {
-  local body='# Termius shell integration'
-  printf ' {\r'
-  while (( ${#body} < 1900 )); do
-    body+=$'\r''__termius_hook() { printf "\033]133;A\007"; }'
-  done
-  printf '%s\r' "$body"
-}
+printf '%s\n' 'only|0|1|0' >"$TMUX_TEST_SESSIONS"
 
-export TMUX_INPUT_GUARD_QUIET=0.2
+# 標準出力が端末でないときは出さない
+tmux_session_selector >"$TEST_DIR/non-tty-out" 2>&1
+[[ ! -s "$TEST_DIR/non-tty-out" ]] ||
+  fail 'no screen switch when stdout is not a terminal' "$(od -An -c <"$TEST_DIR/non-tty-out")"
+echo "✅ no screen switch when stdout is not a terminal passed"
 
-# 注入のみ → 初期クエリは空で、未読バイトも残らない
-export TMUX_INPUT_GUARD_MAX=3
-rest="unset"
-{ _tmux_guard_client_input >/dev/null; rest="$(cat)"; } < <(make_injection)
-[[ -z "$TMUX_SELECTOR_INITIAL_QUERY" && -z "$rest" ]] \
-  || fail 'injection is discarded' "query=[$TMUX_SELECTOR_INITIAL_QUERY]" "rest=[$rest]"
-echo "✅ injection is discarded passed"
-
-# 静止時間を過ぎてからの入力は捨てない
-{ _tmux_guard_client_input >/dev/null; rest="$(cat)"; } < <(make_injection; sleep 0.6; printf q)
-[[ -z "$TMUX_SELECTOR_INITIAL_QUERY" && "$rest" == "q" ]] \
-  || fail 'input after the quiet period is kept' "query=[$TMUX_SELECTOR_INITIAL_QUERY]" "rest=[$rest]"
-echo "✅ input after the quiet period is kept passed"
-
-# 先行入力は捨てず、先頭 1 バイトを初期クエリへ、残りは未読のまま fzf へ渡す
-{ _tmux_guard_client_input >/dev/null; rest="$(cat)"; } < <(printf ab; sleep 0.5)
-[[ "$TMUX_SELECTOR_INITIAL_QUERY" == "a" && "$rest" == "b" ]] \
-  || fail 'typeahead is kept' "query=[$TMUX_SELECTOR_INITIAL_QUERY]" "rest=[$rest]"
-printf '%s\n' 'only|0|1|0' > "$TMUX_TEST_SESSIONS"
-tmux_session_selector >/dev/null 2>&1
-grep -Fxq -- '--query=a' "$TMUX_FZF_ARGS" \
-  || fail 'typeahead is passed to fzf' "$(cat "$TMUX_FZF_ARGS")"
-[[ -z "$TMUX_SELECTOR_INITIAL_QUERY" ]] \
-  || fail 'initial query is cleared after use' "query=[$TMUX_SELECTOR_INITIAL_QUERY]"
-echo "✅ typeahead is kept passed"
-
-# 何も届かなくても待機窓の上限で戻る
-export TMUX_INPUT_GUARD_MAX=0.3
-start_us=${EPOCHREALTIME/[.,]/}
-{ _tmux_guard_client_input >/dev/null; } < <(sleep 1.5)
-elapsed_ms=$(( (${EPOCHREALTIME/[.,]/} - start_us) / 1000 ))
-(( elapsed_ms >= 250 && elapsed_ms < 1000 )) \
-  || fail 'guard returns at the window limit' "elapsed_ms=$elapsed_ms"
-echo "✅ guard returns at the window limit passed"
-
-# TMUX_INPUT_GUARD_MAX=0 では 1 バイトも読まない
-export TMUX_INPUT_GUARD_MAX=0
-status=0
-{ _tmux_guard_client_input >"$TEST_DIR/guard-out" || status=$?; rest="$(cat)"; } < <(printf ab)
-[[ "$status" == 1 && "$rest" == "ab" && ! -s "$TEST_DIR/guard-out" ]] \
-  || fail 'guard is disabled by 0' "status=$status" "rest=[$rest]"
-echo "✅ guard is disabled by 0 passed"
-
-# 数値でない設定値では何も読まない
-export TMUX_INPUT_GUARD_MAX=abc
-status=0
-{ _tmux_guard_client_input >/dev/null || status=$?; rest="$(cat)"; } < <(printf ab)
-[[ "$status" == 1 && "$rest" == "ab" ]] \
-  || fail 'guard is disabled by an invalid value' "status=$status" "rest=[$rest]"
-echo "✅ guard is disabled by an invalid value passed"
-
-# --- 端末問い合わせによる注入の誘発（注入の起点はサーバの最初の出力）---
-
-CPR2=$'\e[1;1R\e[1;1R'
-
-# ガードは待機窓の前に ESC[6n をちょうど 1 回出す
-export TMUX_INPUT_GUARD_MAX=0.3
-{ _tmux_guard_client_input >"$TEST_DIR/guard-out"; } < <(sleep 1)
-[[ "$(od -An -c < "$TEST_DIR/guard-out" | tr -s ' ')" == " 033 [ 6 n" ]] \
-  || fail 'guard emits one cursor position query' "$(od -An -c < "$TEST_DIR/guard-out")"
-echo "✅ guard emits one cursor position query passed"
-
-# 実機の記録と同じ並び（端末応答 2 回 + 注入）でも注入は破棄される
-export TMUX_INPUT_GUARD_MAX=3
-{ _tmux_guard_client_input >/dev/null; rest="$(cat)"; } < <(printf '%s' "$CPR2"; make_injection)
-[[ -z "$TMUX_SELECTOR_INITIAL_QUERY" && -z "$rest" ]] \
-  || fail 'injection after terminal responses is discarded' "query=[$TMUX_SELECTOR_INITIAL_QUERY]" "rest=[$rest]"
-echo "✅ injection after terminal responses is discarded passed"
-
-# 窓の内側で遅れて届く注入も破棄される
-{ _tmux_guard_client_input >/dev/null; rest="$(cat)"; } < <(printf '%s' "$CPR2"; sleep 0.8; make_injection)
-[[ -z "$TMUX_SELECTOR_INITIAL_QUERY" && -z "$rest" ]] \
-  || fail 'delayed injection is discarded' "query=[$TMUX_SELECTOR_INITIAL_QUERY]" "rest=[$rest]"
-echo "✅ delayed injection is discarded passed"
-
-# 端末応答の後の先行入力は捨てない
-{ _tmux_guard_client_input >/dev/null; rest="$(cat)"; } < <(printf '%sab' "$CPR2"; sleep 0.5)
-[[ "$TMUX_SELECTOR_INITIAL_QUERY" == "a" && "$rest" == "b" ]] \
-  || fail 'typeahead after terminal responses is kept' "query=[$TMUX_SELECTOR_INITIAL_QUERY]" "rest=[$rest]"
-echo "✅ typeahead after terminal responses is kept passed"
-
-# 矢印キー（ESC [ A）は端末応答ではなく、残骸をクエリに入れない
-{ _tmux_guard_client_input >/dev/null; rest="$(cat)"; } < <(printf '\e[Ab'; sleep 0.5)
-[[ -z "$TMUX_SELECTOR_INITIAL_QUERY" && "$rest" == "b" ]] \
-  || fail 'arrow key is not a terminal response' "query=[$TMUX_SELECTOR_INITIAL_QUERY]" "rest=[$rest]"
-echo "✅ arrow key is not a terminal response passed"
-
-# デバイス属性応答の後の注入も破棄される
-{ _tmux_guard_client_input >/dev/null; rest="$(cat)"; } < <(printf '\e[?1;2c'; make_injection)
-[[ -z "$TMUX_SELECTOR_INITIAL_QUERY" && -z "$rest" ]] \
-  || fail 'injection after a device attributes response is discarded' "query=[$TMUX_SELECTOR_INITIAL_QUERY]" "rest=[$rest]"
-echo "✅ injection after a device attributes response is discarded passed"
-
-# 擬似端末で、注入の破棄と tty 設定（icanon / echo）の復元を確認する
 if command -v python3 >/dev/null 2>&1; then
-  PTY_RESULT="$TEST_DIR/pty-result"
-  export SELECTOR_SCRIPT PTY_RESULT
-  python3 -I - <<'PY'
-import os, pty, subprocess, sys, threading, time
+  mkdir -p "$TEST_DIR/pty-bin"
+  cp "$TEST_DIR/bin/tmux" "$TEST_DIR/bin/tput" "$TEST_DIR/pty-bin/"
+  cat >"$TEST_DIR/pty-bin/fzf" <<'FZF'
+#!/bin/bash
 
-injection = b" {\r# Termius shell integration\r" + b"x" * 1900 + b"\r"
+printf 'FZF-STARTED' >&2
+cat > /dev/null
+exit 1
+FZF
+  chmod +x "$TEST_DIR/pty-bin/fzf" "$TEST_DIR/pty-bin/tmux" "$TEST_DIR/pty-bin/tput"
+  export SELECTOR_SCRIPT PTY_BIN="$TEST_DIR/pty-bin"
+
+  # 擬似端末でセレクターを動かし、出力に含まれる代替画面の切り替えと fzf 起動の順序を調べる
+  run_in_pty() {
+    TERM="$1" python3 -I - <<'PY'
+import os, pty, subprocess
+
 child_script = r'''
-export TMUX_SELECTOR_DISABLE_AUTO=1 TMUX_INPUT_GUARD_MAX=3 TMUX_INPUT_GUARD_QUIET=0.3
+export PATH="$PTY_BIN:$PATH"
 source "$SELECTOR_SCRIPT"
-before="$(stty -a)"
-_tmux_guard_client_input
-after="$(stty -a)"
-if [[ "$before" == "$after" ]]; then same=same; else same=changed; fi
-printf 'query=[%s] tty=%s\n' "$TMUX_SELECTOR_INITIAL_QUERY" "$same" > "$PTY_RESULT"
+tmux_session_selector
 '''
+switch = b"\x1b[?1049h\x1b[?1049l"
 master, slave = pty.openpty()
 proc = subprocess.Popen(["bash", "-c", child_script], stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
 os.close(slave)
-
-def drain():
-    try:
-        while os.read(master, 4096):
-            pass
-    except OSError:
-        pass
-
-threading.Thread(target=drain, daemon=True).start()
-time.sleep(0.5)
-os.write(master, injection)
-sys.exit(0 if proc.wait(timeout=10) == 0 else 1)
-PY
-  [[ "$(cat "$PTY_RESULT")" == "query=[] tty=same" ]] \
-    || fail 'pty injection is discarded and tty is restored' "$(cat "$PTY_RESULT")"
-  echo "✅ pty injection is discarded and tty is restored passed"
-
-  rm -f "$PTY_RESULT"
-  python3 -I - <<'PY'
-import fcntl, os, pty, subprocess, sys, termios, threading, time
-
-child_script = r'''
-export TMUX_SELECTOR_DISABLE_AUTO=1 TMUX_INPUT_GUARD_MAX=2 TMUX_INPUT_GUARD_QUIET=0.3
-source "$SELECTOR_SCRIPT"
-before="$(stty -a)"
-_tmux_guard_client_input
-after="$(stty -a)"
-if [[ "$before" == "$after" ]]; then same=same; else same=changed; fi
-printf 'tty=%s\n' "$same" > "$PTY_RESULT"
-'''
-master, slave = pty.openpty()
-proc = subprocess.Popen(
-    ["bash", "-c", child_script], stdin=slave, stdout=slave, stderr=slave,
-    start_new_session=True, preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
-os.close(slave)
-
-def drain():
-    try:
-        while os.read(master, 4096):
-            pass
-    except OSError:
-        pass
-
-threading.Thread(target=drain, daemon=True).start()
-time.sleep(0.5)
-os.write(master, b"\x03")
+data = b""
+try:
+    while True:
+        chunk = os.read(master, 4096)
+        if not chunk:
+            break
+        data += chunk
+except OSError:
+    pass
 proc.wait(timeout=10)
+fzf_at = data.find(b"FZF-STARTED")
+print("switch_count=%d switch_before_fzf=%s" % (data.count(b"\x1b[?1049"), 0 <= data.find(switch) < fzf_at))
 PY
-  [[ "$(cat "$PTY_RESULT" 2>/dev/null)" == "tty=same" ]] \
-    || fail 'ctrl-c in the guard window restores the tty' "$(cat "$PTY_RESULT" 2>/dev/null)"
-  echo "✅ ctrl-c in the guard window restores the tty passed"
+  }
+
+  result="$(run_in_pty xterm-256color)"
+  [[ "$result" == "switch_count=2 switch_before_fzf=True" ]] ||
+    fail 'screen switch is emitted before fzf starts' "$result"
+  echo "✅ screen switch is emitted before fzf starts passed"
+
+  result="$(run_in_pty dumb)"
+  [[ "$result" == "switch_count=0 switch_before_fzf=False" ]] ||
+    fail 'no screen switch when TERM is dumb' "$result"
+  echo "✅ no screen switch when TERM is dumb passed"
 else
-  echo "⏭️ pty injection test skipped (python3 not found)"
+  echo "⏭️ screen switch tests skipped (python3 not found)"
 fi
+
+# 入力ガードの残骸（関数・環境変数・初期クエリの受け渡し）が残っていない
+remnants='_tmux_gu''ard|TMUX_INPUT_GU''ARD|TMUX_SELECTOR_INI''TIAL|--que''ry='
+if grep -En -- "$remnants" "$SELECTOR_SCRIPT" "${BASH_SOURCE[0]}"; then
+  fail 'input guard remnants are gone' 'remnants found above'
+fi
+echo "✅ input guard remnants are gone passed"
