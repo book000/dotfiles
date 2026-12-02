@@ -140,19 +140,19 @@ export TMUX_INPUT_GUARD_QUIET=0.2
 # 注入のみ → 初期クエリは空で、未読バイトも残らない
 export TMUX_INPUT_GUARD_MAX=3
 rest="unset"
-{ _tmux_guard_client_input; rest="$(cat)"; } < <(make_injection)
+{ _tmux_guard_client_input >/dev/null; rest="$(cat)"; } < <(make_injection)
 [[ -z "$TMUX_SELECTOR_INITIAL_QUERY" && -z "$rest" ]] \
   || fail 'injection is discarded' "query=[$TMUX_SELECTOR_INITIAL_QUERY]" "rest=[$rest]"
 echo "✅ injection is discarded passed"
 
 # 静止時間を過ぎてからの入力は捨てない
-{ _tmux_guard_client_input; rest="$(cat)"; } < <(make_injection; sleep 0.6; printf q)
+{ _tmux_guard_client_input >/dev/null; rest="$(cat)"; } < <(make_injection; sleep 0.6; printf q)
 [[ -z "$TMUX_SELECTOR_INITIAL_QUERY" && "$rest" == "q" ]] \
   || fail 'input after the quiet period is kept' "query=[$TMUX_SELECTOR_INITIAL_QUERY]" "rest=[$rest]"
 echo "✅ input after the quiet period is kept passed"
 
 # 先行入力は捨てず、先頭 1 バイトを初期クエリへ、残りは未読のまま fzf へ渡す
-{ _tmux_guard_client_input; rest="$(cat)"; } < <(printf ab; sleep 0.5)
+{ _tmux_guard_client_input >/dev/null; rest="$(cat)"; } < <(printf ab; sleep 0.5)
 [[ "$TMUX_SELECTOR_INITIAL_QUERY" == "a" && "$rest" == "b" ]] \
   || fail 'typeahead is kept' "query=[$TMUX_SELECTOR_INITIAL_QUERY]" "rest=[$rest]"
 printf '%s\n' 'only|0|1|0' > "$TMUX_TEST_SESSIONS"
@@ -166,7 +166,7 @@ echo "✅ typeahead is kept passed"
 # 何も届かなくても待機窓の上限で戻る
 export TMUX_INPUT_GUARD_MAX=0.3
 start_us=${EPOCHREALTIME/[.,]/}
-{ _tmux_guard_client_input; } < <(sleep 1.5)
+{ _tmux_guard_client_input >/dev/null; } < <(sleep 1.5)
 elapsed_ms=$(( (${EPOCHREALTIME/[.,]/} - start_us) / 1000 ))
 (( elapsed_ms >= 250 && elapsed_ms < 1000 )) \
   || fail 'guard returns at the window limit' "elapsed_ms=$elapsed_ms"
@@ -175,18 +175,60 @@ echo "✅ guard returns at the window limit passed"
 # TMUX_INPUT_GUARD_MAX=0 では 1 バイトも読まない
 export TMUX_INPUT_GUARD_MAX=0
 status=0
-{ _tmux_guard_client_input || status=$?; rest="$(cat)"; } < <(printf ab)
-[[ "$status" == 1 && "$rest" == "ab" ]] \
+{ _tmux_guard_client_input >"$TEST_DIR/guard-out" || status=$?; rest="$(cat)"; } < <(printf ab)
+[[ "$status" == 1 && "$rest" == "ab" && ! -s "$TEST_DIR/guard-out" ]] \
   || fail 'guard is disabled by 0' "status=$status" "rest=[$rest]"
 echo "✅ guard is disabled by 0 passed"
 
 # 数値でない設定値では何も読まない
 export TMUX_INPUT_GUARD_MAX=abc
 status=0
-{ _tmux_guard_client_input || status=$?; rest="$(cat)"; } < <(printf ab)
+{ _tmux_guard_client_input >/dev/null || status=$?; rest="$(cat)"; } < <(printf ab)
 [[ "$status" == 1 && "$rest" == "ab" ]] \
   || fail 'guard is disabled by an invalid value' "status=$status" "rest=[$rest]"
 echo "✅ guard is disabled by an invalid value passed"
+
+# --- 端末問い合わせによる注入の誘発（注入の起点はサーバの最初の出力）---
+
+CPR2=$'\e[1;1R\e[1;1R'
+
+# ガードは待機窓の前に ESC[6n をちょうど 1 回出す
+export TMUX_INPUT_GUARD_MAX=0.3
+{ _tmux_guard_client_input >"$TEST_DIR/guard-out"; } < <(sleep 1)
+[[ "$(od -An -c < "$TEST_DIR/guard-out" | tr -s ' ')" == " 033 [ 6 n" ]] \
+  || fail 'guard emits one cursor position query' "$(od -An -c < "$TEST_DIR/guard-out")"
+echo "✅ guard emits one cursor position query passed"
+
+# 実機の記録と同じ並び（端末応答 2 回 + 注入）でも注入は破棄される
+export TMUX_INPUT_GUARD_MAX=3
+{ _tmux_guard_client_input >/dev/null; rest="$(cat)"; } < <(printf '%s' "$CPR2"; make_injection)
+[[ -z "$TMUX_SELECTOR_INITIAL_QUERY" && -z "$rest" ]] \
+  || fail 'injection after terminal responses is discarded' "query=[$TMUX_SELECTOR_INITIAL_QUERY]" "rest=[$rest]"
+echo "✅ injection after terminal responses is discarded passed"
+
+# 窓の内側で遅れて届く注入も破棄される
+{ _tmux_guard_client_input >/dev/null; rest="$(cat)"; } < <(printf '%s' "$CPR2"; sleep 0.8; make_injection)
+[[ -z "$TMUX_SELECTOR_INITIAL_QUERY" && -z "$rest" ]] \
+  || fail 'delayed injection is discarded' "query=[$TMUX_SELECTOR_INITIAL_QUERY]" "rest=[$rest]"
+echo "✅ delayed injection is discarded passed"
+
+# 端末応答の後の先行入力は捨てない
+{ _tmux_guard_client_input >/dev/null; rest="$(cat)"; } < <(printf '%sab' "$CPR2"; sleep 0.5)
+[[ "$TMUX_SELECTOR_INITIAL_QUERY" == "a" && "$rest" == "b" ]] \
+  || fail 'typeahead after terminal responses is kept' "query=[$TMUX_SELECTOR_INITIAL_QUERY]" "rest=[$rest]"
+echo "✅ typeahead after terminal responses is kept passed"
+
+# 矢印キー（ESC [ A）は端末応答ではなく、残骸をクエリに入れない
+{ _tmux_guard_client_input >/dev/null; rest="$(cat)"; } < <(printf '\e[Ab'; sleep 0.5)
+[[ -z "$TMUX_SELECTOR_INITIAL_QUERY" && "$rest" == "b" ]] \
+  || fail 'arrow key is not a terminal response' "query=[$TMUX_SELECTOR_INITIAL_QUERY]" "rest=[$rest]"
+echo "✅ arrow key is not a terminal response passed"
+
+# デバイス属性応答の後の注入も破棄される
+{ _tmux_guard_client_input >/dev/null; rest="$(cat)"; } < <(printf '\e[?1;2c'; make_injection)
+[[ -z "$TMUX_SELECTOR_INITIAL_QUERY" && -z "$rest" ]] \
+  || fail 'injection after a device attributes response is discarded' "query=[$TMUX_SELECTOR_INITIAL_QUERY]" "rest=[$rest]"
+echo "✅ injection after a device attributes response is discarded passed"
 
 # 擬似端末で、注入の破棄と tty 設定（icanon / echo）の復元を確認する
 if command -v python3 >/dev/null 2>&1; then
