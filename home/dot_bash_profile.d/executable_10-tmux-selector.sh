@@ -11,96 +11,13 @@
 #     各 *.sh は tmux_extra_actions 関数を定義できる
 #     出力形式: ACTION_ID<TAB>LABEL<TAB>COMMAND
 
-TMUX_INPUT_GUARD_MAX=${TMUX_INPUT_GUARD_MAX:-2.5}      # 入力ガードの待機窓の上限（秒）。0 で無効化
-TMUX_INPUT_GUARD_QUIET=${TMUX_INPUT_GUARD_QUIET:-0.3}  # 注入を検出した後、入力が途切れたとみなす静止時間（秒）
-TMUX_SELECTOR_INITIAL_QUERY=""                         # ガードが fzf の初期クエリへ引き継ぐ先行入力
-
-# 小数秒（検証済み）をマイクロ秒の整数にして REPLY へ返す
-_tmux_guard_usec() {
-  local sec="$1" int frac=""
-  int="${sec%%.*}"
-  [[ "$sec" == *.* ]] && frac="${sec#*.}"
-  frac="${frac}000000"
-  REPLY=$(( 10#$int * 1000000 + 10#${frac:0:6} ))
-}
-
-# SSH クライアントが tty へ流し込む自動入力（Termius の Shell Integration 初期化スクリプト）を
-# fzf より前に読み捨てる。注入は fzf の起動後に届くため、起動前のバッファを捨てるだけでは防げず、
-# 待機窓の間だけ読む。注入の起点はサーバの最初の出力なので、待機窓の前に ESC[6n を出して誘発する。
-# 破棄するのは ` {` + CR/LF で始まる入力（とそれに続く静止時間内の入力）と、先行する端末応答
-# （カーソル位置・デバイス属性）のみ。
-# それ以外の先行入力は捨てず、読んだ印字可能文字を TMUX_SELECTOR_INITIAL_QUERY に引き継ぎ、
-# 未読の入力は tty に残して fzf にそのまま渡す。
-# ただし窓の間に届いた矢印キーなどの ESC 列は読み切って捨てる（クエリにも fzf にも渡らない）。
-# 戻り値: 0=ガードを実行した / 1=無効または設定値が不正で何も読んでいない（呼び出し側が sleep する）
-_tmux_guard_client_input() {
-  TMUX_SELECTOR_INITIAL_QUERY=""
-
-  local number_re='^[0-9]+(\.[0-9]+)?$'
-  [[ -n "${EPOCHREALTIME:-}" ]] || return 1
-  [[ "$TMUX_INPUT_GUARD_MAX" =~ $number_re && "$TMUX_INPUT_GUARD_QUIET" =~ $number_re ]] || return 1
-
-  local max_us quiet_us
-  _tmux_guard_usec "$TMUX_INPUT_GUARD_MAX"; max_us=$REPLY
-  _tmux_guard_usec "$TMUX_INPUT_GUARD_QUIET"; quiet_us=$REPLY
-  (( max_us > 0 )) || return 1
-
-  local saved_tty=""
-  if [[ -t 0 ]]; then
-    saved_tty="$(stty -g 2>/dev/null)" || saved_tty=""
-    [[ -n "$saved_tty" ]] && stty -icanon -echo 2>/dev/null
-  fi
-  # Ctrl-C で関数が中断すると下の stty 復元が飛ぶため、待機を終えるだけのトラップにする
-  trap ':' INT
-
-  local deadline_us remaining_us timeout_us timeout byte buf="" esc="" mode=prefix
-  local cpr_re=$'^\e\\[[0-9;]*R$' da_re=$'^\e\\[[?>0-9;]*c$'
-  printf '\e[6n'
-  deadline_us=$(( ${EPOCHREALTIME/[.,]/} + max_us ))
-  while :; do
-    remaining_us=$(( deadline_us - ${EPOCHREALTIME/[.,]/} ))
-    (( remaining_us > 0 )) || break
-    timeout_us=$remaining_us
-    if [[ "$mode" == drain ]] && (( quiet_us < timeout_us )); then
-      timeout_us=$quiet_us
-    fi
-    printf -v timeout '%d.%06d' $(( timeout_us / 1000000 )) $(( timeout_us % 1000000 ))
-    IFS= read -r -s -N1 -t "$timeout" byte || break
-
-    if [[ "$mode" == drain ]]; then
-      continue
-    fi
-    if [[ -n "$esc" ]]; then
-      # 端末応答（カーソル位置・デバイス属性）だけ読み飛ばす。それ以外の ESC 列は利用者の入力なので窓を閉じる
-      esc+="$byte"
-      if (( ${#esc} == 2 )); then
-        [[ "$byte" == "[" ]] || { mode=closed; break; }
-        continue
-      fi
-      [[ "$byte" == [0-9:\;\<=\>\?] ]] && continue
-      if [[ "$esc" =~ $cpr_re || "$esc" =~ $da_re ]]; then
-        esc=""
-        continue
-      fi
-      mode=closed
-      break
-    fi
-    # tty の ICRNL により CR は LF として読めることがあるため、どちらも同一視する
-    case "${#buf}:$byte" in
-      "0: "|"1:{") buf+="$byte" ;;
-      "2:"$'\r'|"2:"$'\n') mode=drain ;;
-      *:$'\e') esc="$byte" ;;
-      *) buf+="$byte"; break ;;
-    esac
-  done
-
-  trap - INT
-  [[ -z "$saved_tty" ]] || stty "$saved_tty" 2>/dev/null
-  [[ "$mode" == drain ]] || TMUX_SELECTOR_INITIAL_QUERY="${buf//[^[:print:]]/}"
-  return 0
-}
-
 tmux_session_selector() {
+  # Termius は接続直後の出力の先頭 8,192 バイトに代替画面への切り替えを見つけると、キー入力の注入を諦める。
+  # セレクターが接続直後（出力 8,192 バイト未満）に始まる前提で、fzf より前にこれを出す。入力には触れない。
+  if [[ -t 1 && "${TERM:-dumb}" != dumb ]]; then
+    printf '\e[?1049h\e[?1049l'
+  fi
+
   # --- Config (override via env) ---
   TMUX_PREVIEW_LINES=${TMUX_PREVIEW_LINES:-50}     # プレビュー末尾N行
   TMUX_FZF_HEIGHT=${TMUX_FZF_HEIGHT:-60}           # fzf 高さ
@@ -307,11 +224,9 @@ tmux_session_selector() {
   # フィールドが剥ぎ取られる挙動が fzf 0.29 系で確認されているため、副作用を避けて外している。
   # インタラクティブモードでは --no-sort の有無に関わらず選択結果は全フィールドを含む。
   # クエリ未入力時は全アイテムのスコアが 0 で安定ソートされ入力順が保たれる。
-  local selected initial_query="$TMUX_SELECTOR_INITIAL_QUERY"
-  TMUX_SELECTOR_INITIAL_QUERY=""
+  local selected
   selected="$(
     printf "%s\n" "$detailed_options" | fzf \
-      --query="$initial_query" \
       --height="$TMUX_FZF_HEIGHT" \
       --reverse \
       --border \
@@ -352,12 +267,8 @@ tmux_session_selector() {
 
 # SSH接続かつtmux外かつTTYありのときのみ自動起動（scp/rsync等を避ける）
 if [[ -z "${TMUX:-}" && -n "${SSH_CONNECTION:-}" && -t 0 && -t 1 && $- == *i* && -z "${TMUX_SELECTOR_DISABLE_AUTO:-}" ]]; then
-  first_iteration=1
-  _tmux_guard_client_input || sleep 1
   while true; do
-    (( first_iteration )) || sleep 1
-    first_iteration=0
+    sleep 1
     tmux_session_selector || break
   done
-  unset first_iteration
 fi
