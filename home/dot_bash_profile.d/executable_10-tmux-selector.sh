@@ -26,9 +26,12 @@ _tmux_guard_usec() {
 
 # SSH クライアントが tty へ流し込む自動入力（Termius の Shell Integration 初期化スクリプト）を
 # fzf より前に読み捨てる。注入は fzf の起動後に届くため、起動前のバッファを捨てるだけでは防げず、
-# 待機窓の間だけ読む。破棄するのは ` {` + CR/LF で始まる入力（とそれに続く静止時間内の入力）のみ。
+# 待機窓の間だけ読む。注入の起点はサーバの最初の出力なので、待機窓の前に ESC[6n を出して誘発する。
+# 破棄するのは ` {` + CR/LF で始まる入力（とそれに続く静止時間内の入力）と、先行する端末応答
+# （カーソル位置・デバイス属性）のみ。
 # それ以外の先行入力は捨てず、読んだ印字可能文字を TMUX_SELECTOR_INITIAL_QUERY に引き継ぎ、
 # 未読の入力は tty に残して fzf にそのまま渡す。
+# ただし窓の間に届いた矢印キーなどの ESC 列は読み切って捨てる（クエリにも fzf にも渡らない）。
 # 戻り値: 0=ガードを実行した / 1=無効または設定値が不正で何も読んでいない（呼び出し側が sleep する）
 _tmux_guard_client_input() {
   TMUX_SELECTOR_INITIAL_QUERY=""
@@ -50,7 +53,9 @@ _tmux_guard_client_input() {
   # Ctrl-C で関数が中断すると下の stty 復元が飛ぶため、待機を終えるだけのトラップにする
   trap ':' INT
 
-  local deadline_us remaining_us timeout_us timeout byte buf="" mode=prefix
+  local deadline_us remaining_us timeout_us timeout byte buf="" esc="" mode=prefix
+  local cpr_re=$'^\e\\[[0-9;]*R$' da_re=$'^\e\\[[?>0-9;]*c$'
+  printf '\e[6n'
   deadline_us=$(( ${EPOCHREALTIME/[.,]/} + max_us ))
   while :; do
     remaining_us=$(( deadline_us - ${EPOCHREALTIME/[.,]/} ))
@@ -65,10 +70,26 @@ _tmux_guard_client_input() {
     if [[ "$mode" == drain ]]; then
       continue
     fi
+    if [[ -n "$esc" ]]; then
+      # 端末応答（カーソル位置・デバイス属性）だけ読み飛ばす。それ以外の ESC 列は利用者の入力なので窓を閉じる
+      esc+="$byte"
+      if (( ${#esc} == 2 )); then
+        [[ "$byte" == "[" ]] || { mode=closed; break; }
+        continue
+      fi
+      [[ "$byte" == [0-9:\;\<=\>\?] ]] && continue
+      if [[ "$esc" =~ $cpr_re || "$esc" =~ $da_re ]]; then
+        esc=""
+        continue
+      fi
+      mode=closed
+      break
+    fi
     # tty の ICRNL により CR は LF として読めることがあるため、どちらも同一視する
     case "${#buf}:$byte" in
       "0: "|"1:{") buf+="$byte" ;;
       "2:"$'\r'|"2:"$'\n') mode=drain ;;
+      *:$'\e') esc="$byte" ;;
       *) buf+="$byte"; break ;;
     esac
   done
