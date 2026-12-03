@@ -1,0 +1,6 @@
+interface:
+  display_name: "Issues To PR"
+  short_description: "open Issue をまとめて 1 件の PR にし、PR 後フロー開始までを進める"
+  default_prompt: "$issue-pr-all [--label <name>]... [--exclude <number>]... [--limit <N>]"
+policy:
+  allow_implicit_invocation: false

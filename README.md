@@ -174,6 +174,7 @@ DISCORD_CLAUDE_MENTION_USER_ID=123456789012345678
 Codex CLI では custom slash command の代わりに user scope の skill を使います。次の skill は `~/.agents/skills/` に展開され、`$` を付けて明示的に実行します。
 
 - `$issue-pr <issue-number-or-url> [...]`: GitHub Issue から PR 作成と PR 後フロー開始までを進めます。複数 Issue は `$issue-pr 336 337` のように指定し、すべてが一意かつ open で対象 repository に属すること、Issue ごとの scope・acceptance criteria・review evidence・closing keyword を確認します。すべての Issue の aggregate 最終ゲートが通るまで 1 件の PR を作成しません。
+- `$issue-pr-all [--label <name>]... [--exclude <number>]... [--limit <N>]`: 対象 repository の open Issue(PR を除く)をまとめて 1 件の PR にします。引数なしでは全 open Issue(上限 20 件)が対象で、`--label` は AND 条件、`--exclude` は Issue 番号の除外、`--limit` は件数の上限です。常に `$issue-pr-deep` に委譲し、解釈不能・実装不能・矛盾する Issue があれば `request_user_input` で確認します。
 - `$ticket-pr <ticket-key-or-url>`: Jira チケットから PR 作成と PR 後フロー開始までを進めます。
 - `$glitchtip-pr [issue-id-or-url]`: GlitchTip issue から PR 作成と、user が明示的に要求した verified Resolve までを進めます。
 - `$pr-health-monitor <pr-number-or-url>`: CI、競合、PR 本文、Codex/Copilot レビューを確認し、XDG state に close/merge、CI failure、conflict、Copilot review を記録します。external scheduler がない `start` は `foreground_required` を返します。持続した terminal を user が明示的に用意できる場合だけ `watch` を foreground で実行します。GlitchTip callback は state に保存しません。
@@ -232,6 +233,21 @@ GitHub の issue を確認し、対応のためのブランチを作成して PR
 
 # Worktree 作成 → spec 作成・レビュー・承認 → plan 作成・レビュー → ブランチ作成 → 実装 → PR 作成 → CI 確認 → Copilot レビュー対応
 ```
+
+### issue-pr-all
+
+対象リポジトリの open Issue(PR を除く)をまとめて 1 件の PR として設計・実装・作成する Claude Code スキルです。明示的に実行したときだけ起動します。
+
+```
+/issue-pr-all [--label <name>]... [--exclude <number>]... [--limit <N>]
+```
+
+- 引数なしの既定は全 open Issue で、上限は 20 件です。`--limit` で変更できます。
+- `--label` は複数指定すると AND 条件(すべてのラベルを持つ Issue)、`--exclude` は指定した Issue 番号を対象から外します。
+- 上限を超える Issue は Issue 番号の昇順で先頭から上限件数だけを対象にし、残りは PR 本文の「対象外 Issue」に記載します。
+- 規模判定は行わず、常に `issue-pr-deep` に複数 Issue として委譲します。spec・plan は Issue ごとにコメントされ、PR 本文には実装した Issue だけを `Closes #<number>` で 1 行ずつ列挙します。
+- 解釈不能・実装不能・他の Issue と矛盾する Issue があれば、`AskUserQuestion` で除外・指示して続行・全体停止をユーザーに確認します。
+- 0 件の場合は PR を作成せず停止します。PR のマージはユーザーの明示指示があるまで行いません。
 
 ### ticket-pr
 
