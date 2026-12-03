@@ -217,6 +217,11 @@ if [ ! -f "$HOME/.agents/skills/issue-pr/SKILL.md" ]; then
   exit 1
 fi
 
+if [ ! -f "$HOME/.agents/skills/issue-pr-all/SKILL.md" ]; then
+  echo "❌ Codex issue-pr-all skill not generated"
+  exit 1
+fi
+
 if [ ! -x "$HOME/bin/gh-pr-target-repo.sh" ]; then
   echo "❌ gh-pr-target-repo helper not generated"
   exit 1
@@ -286,6 +291,7 @@ CLAUDE_WORKFLOW_SKILLS=(
   "$HOME/.claude/skills/issue-pr/SKILL.md"
   "$HOME/.claude/skills/issue-pr-deep/SKILL.md"
   "$HOME/.claude/skills/issue-pr-lite/SKILL.md"
+  "$HOME/.claude/skills/issue-pr-all/SKILL.md"
   "$HOME/.claude/skills/glitchtip-pr/SKILL.md"
   "$HOME/.claude/skills/glitchtip-pr-deep/SKILL.md"
   "$HOME/.claude/skills/glitchtip-pr-lite/SKILL.md"

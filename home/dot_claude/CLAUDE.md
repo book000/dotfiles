@@ -43,6 +43,7 @@
 | Skill | Purpose |
 |---|---|
 | `/issue-pr <number>` | Issue → implementation → PR |
+| `/issue-pr-all [--label ...] [--exclude N] [--limit N]` | All open Issues → implementation → one PR |
 | `/ticket-pr <key or URL>` | Jira ticket → implementation → PR |
 | `/glitchtip-pr [issue-id or URL]` | GlitchTip issue → implementation → PR → auto-resolve on merge |
 | `/pr-health-monitor <number>` | Post-PR: CI result, Copilot/human review feedback, merge/close, conflicts in one Monitor (max 3h) |

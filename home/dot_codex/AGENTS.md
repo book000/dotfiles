@@ -60,6 +60,7 @@ Codex CLI provides command-equivalent workflows as skills, not arbitrary custom 
 - Skills managed by this dotfiles repository are placed in `~/.agents/skills`.
 - Invoke a skill explicitly with `$` followed by its name.
 - `$issue-pr`: from a GitHub Issue, implement, create a PR, and start the post-PR flow.
+- `$issue-pr-all`: from all open GitHub Issues (filter with `--label` / `--exclude` / `--limit`), implement them in one PR and start the post-PR flow.
 - `$ticket-pr`: from a Jira ticket, implement, create a PR, and start the post-PR flow.
 - `$glitchtip-pr`: from a GlitchTip issue, implement, create a PR, and perform an explicit verified Resolve.
 - `$pr-health-monitor`: check the PR's CI, conflicts, body, and Codex/Copilot reviews, and start the observation-only watcher in XDG state.
