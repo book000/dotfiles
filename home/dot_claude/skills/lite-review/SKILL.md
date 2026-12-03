@@ -59,7 +59,7 @@ one call:
    suppression block), and all 4 reviewers' `## Scope` bodies together,
    instructing it to check the diff against all 4 perspectives in a
    single pass and return findings tagged with which perspective(s) they
-   belong to.
+   belong to. The CLAUDE.md compliance perspective includes checking the changes against the repository's language policy in `AGENTS.md` / `CLAUDE.md`.
 3. Launch the reviewer with a single `Agent` call and state `run_in_background: false` explicitly. Instruct it to write its findings in the format below as its final message, which is the only way its results reach the caller.
 
 Each agent returns findings as: *problem summary + evidence + file:line reference*.
