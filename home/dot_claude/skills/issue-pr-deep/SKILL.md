@@ -58,6 +58,7 @@ The input is one or more Issues (numbers or URLs, passed by the caller as a spac
 - **Phase 11 to 13**: implementation, verification, and deep review stay on one branch and are reviewed as one change.
 - **Pre-PR aggregate gate (before Phase 14)**: do not create the PR unless all of these hold: every Issue is unique, open, and belongs to `$ISSUE_OWNER/$ISSUE_REPO`; each Issue's Acceptance Criteria is proven by the plan's verification; the `Closes` lines list only verified, implemented Issues. If any condition fails, do not create the PR.
 - **Phase 14 (PR body)**: write one `Closes #<number>` line per implemented Issue and list the Spec/Plan comment URLs per Issue. Issues excluded during the flow are not in `Closes`; list each in an out-of-scope Issues section (heading `対象外 Issue` when the repository's convention is Japanese) with a one-line reason.
+- **Phase 14 (PR title)**: with multiple Issues, title the PR with the key points of the actual changes (what is changed, added, or fixed), not generic bundling wording such as "bulk fix", "fix all open issues", or "resolve multiple issues". The Conventional Commits style used for the single-Issue case is unchanged, and the description language still follows the repository convention. For many Issues, summarize the 1-3 most significant changes rather than listing Issue numbers.
 
 ## Phase 3: Write the Spec
 

@@ -93,7 +93,7 @@ Print the count and the list (number and title) of the target Issues, plus the e
 
 The worktree, `ISSUE_OWNER`, and `ISSUE_REPO` are already in context, but also pass them explicitly, together with the number, URL, and body of every target Issue (as a space-separated list of numbers or URLs) and the branch name recorded in Phase 1, because `issue-pr-deep` is not invoked as a top-level slash command and `$ARGUMENTS` is not bound there.
 
-From here on, all spec, plan, implementation, review, PR creation, and `pr-health-monitor` responsibility belongs to `issue-pr-deep`. If it asks about a problematic Issue (uninterpretable, not implementable, or conflicting), that goes through AskUserQuestion as defined there.
+From here on, all spec, plan, implementation, review, PR creation, and `pr-health-monitor` responsibility belongs to `issue-pr-deep`. The PR title it creates must follow the multiple-Issue title rule in `issue-pr-deep`: it states the key points of the actual changes, not generic bundling wording such as "bulk fix" or "fix all open issues". If it asks about a problematic Issue (uninterpretable, not implementable, or conflicting), that goes through AskUserQuestion as defined there.
 
 ## Notes
 

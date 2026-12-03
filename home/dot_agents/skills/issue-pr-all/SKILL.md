@@ -46,6 +46,8 @@ When an Issue is uninterpretable, not implementable, or contradicts another Issu
 
 This skill itself has no later phases (spec, implementation, PR creation). All of them are the delegate's responsibility.
 
+The PR title the delegate creates must follow the multiple-Issue title rule of `$issue-pr-deep`: it states the key points of the actual changes, not generic bundling wording such as "bulk fix" or "fix all open issues".
+
 ## Notes
 
 - Codex CLI's official features do not add arbitrary custom slash commands like Claude Code. Command equivalents are replaced by skills.
