@@ -29,7 +29,7 @@ curl -fsSL --retry 5 --retry-delay 5 https://mise.run | MISE_VERSION="$MISE_VERS
 mise install node java
 mise install pnpm ghq gh github:k1LoW/roots gitleaks \
   maven ripgrep yq github:jdx/jactionlint hadolint shfmt devcontainer-cli delta \
-  lazydocker oxker npm:ccstatusline
+  lazydocker oxker npm:ccstatusline npm:typescript-language-server npm:typescript
 
 checks=(
   "pnpm|pnpm --version"
@@ -48,6 +48,8 @@ checks=(
   "lazydocker|lazydocker --version"
   "oxker|oxker --version"
   "node,npm:ccstatusline|ccstatusline --version"
+  "node,npm:typescript-language-server|typescript-language-server --version"
+  "node,npm:typescript|tsc --version"
 )
 
 for check in "${checks[@]}"; do
