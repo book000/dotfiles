@@ -24,17 +24,17 @@ usage() {
   cat >&2 <<'USAGE'
 Usage: bash pve-vm.sh [--dry-run] SUBCOMMAND ...
   nextid                                  free VMID in 9001-9099
-  clone [TEMPLATE_VMID] [--name N] [--mem MB] [--cores N]   full clone (about 5 min); prints the new VMID; --mem 512-4096, default 2048
+  clone [TEMPLATE_VMID] [--name N] [--mem MB] [--cores N]   full clone (about 5-8 min); prints the new VMID; --mem 512-4096, default 2048
   start VMID | stop VMID | destroy VMID
   wait-task UPID [TIMEOUT]
   wait-agent VMID [TIMEOUT]               wait for the guest agent (default 300 s)
   ip VMID                                 first non-loopback, non-link-local IPv4
-  exec VMID [--timeout S] -- CMD ARGS...  guest agent exec; propagates the exit code
+  exec VMID [--timeout S] -- CMD ARGS...  guest agent exec; exit codes 1-255 propagate, larger ones are reported on stderr and exit 1
   put VMID LOCAL REMOTE                   small files only (max 32 KiB)
   get VMID REMOTE LOCAL
   screenshot VMID OUT.png                 VNC screenshot (needs the pve-vnc.py venv)
   sweep [--older-than HOURS] [--destroy]  list (or destroy) leftover throwaway VMs
---dry-run: GET requests (guards, lookups) still run; mutating calls are only printed to stderr.
+--dry-run (before or after the subcommand; after -- in exec it is a guest argument): GET requests (guards, lookups) still run; mutating calls are only printed to stderr.
 Config in ~/.env: PVE_NODE, PVE_VERIFY_STORAGE, PVE_VERIFY_BRIDGE (vmbr0), PVE_VERIFY_TEMPLATE_VMID (9000).
 Safety: every VMID must be 9001-9099, tagged vm-verify, named vmv-*; the template must be 9000 with template=1.
 USAGE
@@ -69,8 +69,15 @@ api() { bash "$API" "$@"; }
 # 変更を伴う API 呼び出し。--dry-run では内容を stderr に出すだけで何も送らない
 mut() {
   if [ "$DRY" = 1 ]; then
-    local out="" a
-    for a in "$@"; do out+=" ${a:0:100}"; done
+    local out="" a key
+    for a in "$@"; do
+      # content= / command= の値 (ファイル本文やコマンド行) は出力しない
+      case "$a" in
+        content@*) [ -f "${a#content@}" ] && a="content@<$(stat -c %s "${a#content@}") bytes>" ;;
+      esac
+      case "$a" in content=* | command=*) key=${a%%=*}; a="$key=<$((${#a} - ${#key} - 1)) bytes>" ;; esac
+      out+=" ${a:0:100}"
+    done
     echo "DRY-RUN:$out" >&2
     return 0
   fi
@@ -83,7 +90,7 @@ in_range() { is_num "$1" && [ "$1" -ge "$RANGE_MIN" ] && [ "$1" -le "$RANGE_MAX"
 
 cfg_get() { api GET "/nodes/$NODE/qemu/$1/config"; }
 
-# 全 VMID 付きサブコマンドの共通ガード: 範囲 + タグ + 名前。通れば VM の config JSON を stdout に出す
+# 全 VMID 付きサブコマンドの共通ガード: 範囲 + タグ + 名前 + テンプレートでないこと。通れば VM の config JSON を stdout に出す
 guard() {
   local id=$1 cfg name tags
   need_node
@@ -125,7 +132,8 @@ cmd_nextid() {
 
 cmd_wait_task() {
   local upid=${1:-} timeout=${2:-600} deadline st
-  [[ "$upid" =~ ^UPID:[A-Za-z0-9._:@/-]+$ ]] || die "invalid UPID"
+  [[ "$upid" =~ ^UPID:[A-Za-z0-9._:@-]+$ ]] || die "invalid UPID"
+  is_num "$timeout" || die "wait-task: TIMEOUT must be seconds"
   need_node
   [ "$DRY" = 1 ] && return 0
   deadline=$(($(date +%s) + timeout))
@@ -146,7 +154,7 @@ run_task() {
   out=$(mut "$@")
   [ "$DRY" = 1 ] && return 0
   upid=$(jq -r '.data // ""' <<<"$out")
-  cmd_wait_task "$upid"
+  cmd_wait_task "$upid" "${TASK_TIMEOUT:-600}"
 }
 
 cmd_clone() {
@@ -157,9 +165,9 @@ cmd_clone() {
   fi
   while [ $# -gt 0 ]; do
     case "$1" in
-      --name) name=${2:-}; shift 2 ;;
-      --mem) mem=${2:-}; shift 2 ;;
-      --cores) cores=${2:-}; shift 2 ;;
+      --name) [ $# -ge 2 ] || die "clone: $1 needs a value"; name=$2; shift 2 ;;
+      --mem) [ $# -ge 2 ] || die "clone: $1 needs a value"; mem=$2; shift 2 ;;
+      --cores) [ $# -ge 2 ] || die "clone: $1 needs a value"; cores=$2; shift 2 ;;
       *) die "clone: unknown option '$1'" ;;
     esac
   done
@@ -173,7 +181,8 @@ cmd_clone() {
   name=${name:-$PREFIX$newid}
   [[ "$name" =~ ^vmv-[A-Za-z0-9-]+$ ]] || die "clone: name must match vmv-[A-Za-z0-9-]+"
   echo "pve-vm: cloning $tmpl -> $newid ($name)" >&2
-  run_task POST "/nodes/$NODE/qemu/$tmpl/clone" --data-urlencode "newid=$newid" \
+  # フルクローンは 64 GiB のディスクで 8 分ほどかかるので待ち時間を長めにする
+  TASK_TIMEOUT=1800 run_task POST "/nodes/$NODE/qemu/$tmpl/clone" --data-urlencode "newid=$newid" \
     --data-urlencode "name=$name" --data-urlencode "full=1" --data-urlencode "storage=$STORAGE"
   # クローンは tags を引き継がない場合があるので、タグ・作成時刻 (sweep 用)・サイズ・ブリッジを明示的に設定する
   local args=(--data-urlencode "tags=$TAG;vmv-created-$(date +%s)" --data-urlencode "memory=$mem" --data-urlencode "cores=$cores")
@@ -182,9 +191,12 @@ cmd_clone() {
     net0=$(jq -r '.data.net0 // ""' <<<"$cfg")
     if [[ "$net0" == *bridge=* ]]; then
       args+=(--data-urlencode "net0=$(sed -E "s/bridge=[^,]+/bridge=$BRIDGE/" <<<"$net0")")
+    else
+      echo "pve-vm: warning: could not read net0 of VM $newid; it keeps the template bridge (not $BRIDGE)" >&2
     fi
   fi
-  if ! mut POST "/nodes/$NODE/qemu/$newid/config" "${args[@]}" >/dev/null; then
+  # config の POST は非同期 (UPID を返す) なので、同期の PUT を使い HTTP エラーをここで検出する
+  if ! mut PUT "/nodes/$NODE/qemu/$newid/config" "${args[@]}" >/dev/null; then
     # タグが付かないとガードを通らず孤児になるため、直前に自分で作った VM だけをここで消す
     echo "pve-vm: tagging failed; removing the VM just cloned ($newid)" >&2
     api DELETE "/nodes/$NODE/qemu/$newid?purge=1&destroy-unreferenced-disks=1" >/dev/null || true
@@ -220,11 +232,12 @@ cmd_destroy() {
 }
 
 cmd_wait_agent() {
-  local id=${1:-} timeout=${2:-300} deadline
+  local id=${1:-} timeout=${2:-300} deadline err
+  is_num "$timeout" || die "wait-agent: TIMEOUT must be seconds"
   guard "$id" >/dev/null
   deadline=$(($(date +%s) + timeout))
-  until api POST "/nodes/$NODE/qemu/$id/agent/ping" >/dev/null 2>&1; do
-    [ "$(date +%s)" -lt "$deadline" ] || die "guest agent of VM $id did not respond within ${timeout}s"
+  until err=$(api POST "/nodes/$NODE/qemu/$id/agent/ping" 2>&1 >/dev/null); do
+    [ "$(date +%s)" -lt "$deadline" ] || die "guest agent of VM $id did not respond within ${timeout}s (last error: $err)"
     sleep "$POLL"
   done
 }
@@ -268,11 +281,18 @@ cmd_exec() {
   done
   jq -j '.data["out-data"] // ""' <<<"$st"
   jq -j '.data["err-data"] // ""' <<<"$st" >&2
+  [ "$(jq -r '.data["out-truncated"] // false' <<<"$st")" != true ] || echo "pve-vm: warning: stdout was truncated by the API" >&2
+  [ "$(jq -r '.data["err-truncated"] // false' <<<"$st")" != true ] || echo "pve-vm: warning: stderr was truncated by the API" >&2
   rc=$(jq -r '.data.exitcode // 1' <<<"$st")
+  # シェルの終了コードは 0-255 のみ。範囲外は 256 の倍数などで成功に化けないよう 1 にする
+  if ! [[ "$rc" =~ ^[0-9]{1,3}$ ]] || [ "$rc" -gt 255 ]; then
+    echo "pve-vm: guest exit code $rc" >&2
+    return 1
+  fi
   return "$rc"
 }
 
-PUT_MAX=32768 # file-write の content 上限 (約 60 KiB) と base64 化を考慮した保守的な値。ファイル追記 API は無いので分割しない
+PUT_MAX=32768 # file-write の content 上限は約 60 KiB。base64 化 (4/3 倍) を見込んだ値で、追記 API が無いので分割しない
 
 cmd_put() {
   local id=${1:-} local_path=${2:-} remote=${3:-} size
@@ -281,8 +301,12 @@ cmd_put() {
   [ -f "$local_path" ] || die "put: no such file: $local_path"
   size=$(stat -c %s "$local_path")
   [ "$size" -le "$PUT_MAX" ] || die "put: $size bytes > $PUT_MAX; serve it over HTTP from the host and download it with exec (see SKILL.md)"
+  # 本文は 0600 の一時ファイル経由で curl に渡す (読めない場合は空の content を送らないよう先に失敗させる)
+  PUT_TMP=$(mktemp)
+  trap 'rm -f "$PUT_TMP"' EXIT # EXIT 時に参照するためグローバル変数
+  base64 -w0 "$local_path" >"$PUT_TMP" || die "put: cannot read $local_path"
   mut POST "/nodes/$NODE/qemu/$id/agent/file-write" --data-urlencode "file=$remote" \
-    --data-urlencode "content=$(base64 -w0 "$local_path")" --data-urlencode "encode=0" >/dev/null
+    --data-urlencode "content@$PUT_TMP" --data-urlencode "encode=0" >/dev/null
 }
 
 cmd_get() {
@@ -292,8 +316,13 @@ cmd_get() {
   out=$(api GET "/nodes/$NODE/qemu/$id/agent/file-read?file=$(jq -rn --arg f "$remote" '$f|@uri')")
   [ "$(jq -r '.data.truncated // 0' <<<"$out")" != 1 ] || echo "pve-vm: warning: file was truncated by the API" >&2
   # file-read は各バイトを Latin-1 文字として UTF-8 の JSON 文字列に載せて返すので、元のバイト列に戻す (全文字が U+00FF 以下のとき可逆)
-  jq -j '.data.content // ""' <<<"$out" >"$local_path.tmp.$$"
-  if iconv -f UTF-8 -t ISO-8859-1 <"$local_path.tmp.$$" >"$local_path" 2>/dev/null; then rm -f "$local_path.tmp.$$"; else mv "$local_path.tmp.$$" "$local_path"; fi
+  jq -j '.data.content // ""' <<<"$out" >"$local_path.tmp.$$" || { rm -f "$local_path.tmp.$$"; die "get: unexpected response"; }
+  if iconv -f UTF-8 -t ISO-8859-1 <"$local_path.tmp.$$" >"$local_path" 2>/dev/null; then
+    rm -f "$local_path.tmp.$$"
+  else
+    echo "pve-vm: warning: content is not Latin-1; wrote the API text as UTF-8" >&2
+    mv "$local_path.tmp.$$" "$local_path"
+  fi
 }
 
 cmd_screenshot() {
@@ -306,34 +335,43 @@ cmd_screenshot() {
 }
 
 cmd_sweep() {
-  local older="" destroy=0 id cfg created age now line
+  local older="" destroy=0 id cfg created age now line list fail=0
   while [ $# -gt 0 ]; do
     case "$1" in
-      --older-than) older=${2:-}; is_num "$older" || die "sweep: --older-than needs hours"; shift 2 ;;
+      --older-than) [ $# -ge 2 ] || die "sweep: $1 needs a value"; older=$2; is_num "$older" || die "sweep: --older-than needs hours"; shift 2 ;;
       --destroy) destroy=1; shift ;;
       *) die "sweep: unknown option '$1'" ;;
     esac
   done
   need_node
   now=$(date +%s)
+  # 一覧は先に変数へ取る (API 失敗を set -e で確実に検出するため)
+  list=$(api GET "/cluster/resources?type=vm" | jq -r --argjson lo "$RANGE_MIN" --argjson hi "$RANGE_MAX" \
+    '.data[] | select(.vmid >= $lo and .vmid <= $hi) | .vmid')
   while read -r id; do
     [ -n "$id" ] || continue
-    cfg=$(guard "$id" 2>/dev/null) || continue
+    if ! cfg=$(guard "$id" 2>&1); then
+      # ガード拒否は対象外として黙ってスキップするが、config 取得失敗は通知する
+      case "$cfg" in *"cannot read config"*) echo "pve-vm: sweep: ${cfg#pve-vm: }" >&2; fail=1 ;; esac
+      continue
+    fi
     created=$(jq -r '[(.data.tags // "") | splits("[;, ]") | select(startswith("vmv-created-")) | ltrimstr("vmv-created-")] | first // ""' <<<"$cfg")
     if is_num "$created"; then age=$(((now - created) / 3600)); else age=unknown; fi
     line="$id $(jq -r '.data.name' <<<"$cfg") age_hours=$age"
-    if [ -n "$older" ] && [ "$age" != unknown ] && [ "$age" -lt "$older" ]; then
+    # 作成時刻が不明な VM は --older-than では消さない
+    if [ -n "$older" ] && { [ "$age" = unknown ] || [ "$age" -lt "$older" ]; }; then
       echo "keep    $line"
       continue
     fi
     if [ "$destroy" = 1 ]; then
       echo "destroy $line"
-      cmd_destroy "$id"
+      # 1 台の失敗で残りの掃除を止めない
+      ( cmd_destroy "$id" ) || { echo "destroy failed: $id" >&2; fail=1; }
     else
       echo "found   $line"
     fi
-  done < <(api GET "/cluster/resources?type=vm" | jq -r --argjson lo "$RANGE_MIN" --argjson hi "$RANGE_MAX" \
-    '.data[] | select(.vmid >= $lo and .vmid <= $hi) | .vmid')
+  done <<<"$list"
+  exit "$fail"
 }
 
 while [ "${1:-}" = --dry-run ]; do
@@ -342,6 +380,14 @@ while [ "${1:-}" = --dry-run ]; do
 done
 sub=${1:-}
 [ $# -eq 0 ] || shift
+# サブコマンドの後ろの --dry-run も有効にする (exec の -- 以降はゲスト側の引数なので除く)
+rest=()
+seen_sep=0
+for a in "$@"; do
+  [ "$a" != -- ] || seen_sep=1
+  if [ "$seen_sep" = 0 ] && [ "$a" = --dry-run ]; then DRY=1; else rest+=("$a"); fi
+done
+set -- "${rest[@]+"${rest[@]}"}"
 case "$sub" in
   nextid) cmd_nextid ;;
   clone) cmd_clone "$@" ;;

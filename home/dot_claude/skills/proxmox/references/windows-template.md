@@ -18,7 +18,7 @@ Verified on Proxmox VE 9.2 with `Win11_25H2_Japanese_x64.iso` (Windows 11 Pro, b
 
 Two files at the ISO root: `autounattend.xml` and `vmv-setup.ps1`. Setup finds `autounattend.xml` on any attached removable drive. Generate the ISO locally with the real password substituted, upload it with a name starting `vmv-`, and delete both the local copy and the uploaded volume when the build is done.
 
-Credentials: generate a random password and append `PVE_VERIFY_WIN_USER` / `PVE_VERIFY_WIN_PASSWORD` to `~/.env` (do not touch other lines, never echo the value). The build helper reads them from there; the XML below uses placeholders.
+Credentials: generate a random password and append `PVE_VERIFY_WIN_USER` / `PVE_VERIFY_WIN_PASSWORD` to `~/.env` (do not touch other lines, never echo the value). The build helper reads them from there; the XML below uses placeholders. The password must reach the ISO builder through an environment variable that Python reads itself (`os.environ`), never through argv, and it must be XML-escaped (`xml.sax.saxutils.escape`) before it is substituted into `autounattend.xml`. Build the ISO inside a `mktemp -d` directory, `chmod 600` the ISO, and delete it also on interruption (`trap 'rm -rf "$dir"' EXIT INT TERM`).
 
 Minimal pycdlib builder (run it with the venv's python; adjust the paths):
 
@@ -220,8 +220,10 @@ Wait for the returned UPID with `pve-vm.sh wait-task <UPID>` (it only checks tas
 2. `agent/exec` runs as SYSTEM. Its output is Shift-JIS bytes mislabeled as UTF-8: decode with `iconv -f utf-8 -t latin1 | iconv -f cp932 -t utf-8`. The logon user is visible through `GET .../agent/get-users`.
 3. Interactive session test: `schtasks /create /tn t /tr "<cmd>" /sc once /st 00:00 /it /ru <user> /f` then `schtasks /run /tn t` works at 2048 MiB (the command ran as the auto-logon user and wrote the file). Over VNC, symbols such as backslash, colon and pipe can come out wrong on the Japanese keyboard layout: type only ASCII letters and digits there and do real work through `agent/exec`.
 4. Shut the guest down (`POST .../status/shutdown`) and wait for `stopped` (about 1 to 2 minutes).
-5. Detach the install media and fix the boot order in one call: `POST /nodes/<node>/qemu/9000/config` with `delete=ide0,ide2,ide3` and `boot=order=scsi0`. Confirm no `ide*` entry remains and that `name` and `tags` are intact.
+5. Detach the install media and fix the boot order in one call: `PUT /nodes/<node>/qemu/9000/config` with `delete=ide0,ide2,ide3` and `boot=order=scsi0`. Confirm no `ide*` entry remains and that `name` and `tags` are intact.
 6. Convert: `POST /nodes/<node>/qemu/9000/template`. The result is read-only; `pve-vm.sh clone` makes full clones into `PVE_VERIFY_STORAGE`. Then delete the uploaded `vmv-autounattend.iso` from the ISO storage and the local copy, which contains the password.
+
+Security note: every clone shares the one known admin password and auto-logon with UAC off, and sits on `PVE_VERIFY_BRIDGE` (default `vmbr0`, normally the production bridge). For untrusted software, put the clones on an isolated bridge or VLAN, or add a Proxmox firewall rule that blocks them from the production network.
 
 Sysprep is not used: clones get a new MAC from Proxmox and keep the same Windows identity, which is acceptable for short-lived lab VMs that are never joined to a domain.
 
