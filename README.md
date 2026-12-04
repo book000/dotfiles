@@ -214,7 +214,7 @@ GitHub の issue を確認し、対応のためのブランチを作成して PR
 このコマンドは以下の流れで動作します：
 
 1. **Worktree の作成**: `EnterWorktree` でこの Issue 専用の作業ツリーを作成
-2. **Issue 内容の取得**: `gh issue view` で Issue のタイトル・本文・コメントを取得
+2. **Issue 内容の取得**: `gh issue view --repo` で Issue のタイトル・本文・コメントを取得します。番号のみを指定した場合は `origin`、`origin` の親リポジトリ、`upstream` を探し、フォークでは upstream の Issue 番号も指定できます。複数のリポジトリに同じ番号の Issue があるときは `AskUserQuestion` で選択し、どこにも見つからないときは探したリポジトリを列挙して停止します。URL を指定した場合はその URL のリポジトリを使います
 3. **spec（設計）の作成**: Fact/Decision separation に基づく自前の Spec 作成により要件を対話的に確認し、spec を作成
 4. **spec のレビュー**: `spec-reviewer` sub-agent を明示的にディスパッチしてレビューを実施
 5. **spec の Issue コメント投稿**: レビュー後の spec を GitHub Issue にコメントとして投稿
@@ -477,11 +477,11 @@ Proxmox VE 上の VM（Windows / Ubuntu）を REST API・QEMU ゲストエージ
 
 `~/.env` に `PROXMOX_URL` / `PROXMOX_USER` / `PROXMOX_PASSWORD` を設定する(サンプルは `~/.env.example`)。
 VNC 操作には `websockets>=14`・`vncdotool`・`pillow` を入れた venv が必要で、手順は `SKILL.md` に記載している。
-使い捨て検証 VM を使う場合は、さらに `PVE_NODE` / `PVE_VERIFY_STORAGE` を設定する(任意で `PVE_VERIFY_BRIDGE`(既定 `vmbr0`)/ `PVE_VERIFY_TEMPLATE_VMID`(既定 `9000`))。Windows テンプレートの作成時には自動ログオンユーザーとして `PVE_VERIFY_WIN_USER` / `PVE_VERIFY_WIN_PASSWORD` も設定する(複製したテンプレートの既定メモリは 2048 MiB)。
+使い捨て検証 VM を使う場合は、さらに `PVE_NODE` / `PVE_VERIFY_STORAGE` を設定する(任意で `PVE_VERIFY_BRIDGE`(既定 `vmbr0`)/ `PVE_VERIFY_TEMPLATE_VMID`(既定 `9000`)/ `PVE_VERIFY_MAX_MEM_MB`(既定 `4096`)/ `PVE_VERIFY_MAX_CORES`(既定 `4`))。Windows テンプレートの作成時には自動ログオンユーザーとして `PVE_VERIFY_WIN_USER` / `PVE_VERIFY_WIN_PASSWORD` も設定する(複製したテンプレートの既定メモリは 2048 MiB)。
 
 ### 特徴
 
 - **API ラッパー**: `scripts/pve-api.sh` がログイン・チケットのキャッシュ・CSRF ヘッダー・401 時の再ログインを担う
 - **VNC スクリーンショット**: `scripts/pve-vnc.py` がキー入力・クリックを行い、画面を PNG で保存する
-- **使い捨て検証 VM**: `scripts/pve-vm.sh` がテンプレート(VMID 9000)から VM を複製し、起動・ゲストエージェント経由の実行・ファイル転送・スクリーンショット・破棄を行う。VMID 9001-9099・タグ `vm-verify`・名前 `vmv-*` を満たさない VM は操作を拒否し、`--dry-run` で呼び出し内容だけを確認できる。Windows テンプレートの作成手順(初回のみ、ユーザーの承認が必要)は `references/windows-template.md` にある
+- **使い捨て検証 VM**: `scripts/pve-vm.sh` がテンプレート(テンプレートエリア VMID 9000-9099、既定 9000)から VM エリア(VMID 9100-9199)へ VM を複製し、起動・ゲストエージェント経由の実行(`run-detached` / `wait-file` によるデタッチ実行を含む)・ファイル転送・スナップショット・リソース変更・スクリーンショット・破棄を行う。テンプレートは VM エリアで構築し、`to-template` でテンプレートエリアへ移す(テンプレートの削除は手動)。VM エリア・タグ `vm-verify`・名前 `vmv-*` を満たさない VM は操作を拒否し、`--dry-run` で呼び出し内容だけを確認できる。Windows テンプレートの作成手順(初回のみ、ユーザーの承認が必要)は `references/windows-template.md` にある
 - **安全側の運用**: 予約範囲外の VM は破壊的操作の前に確認を取り、ゲスト画面やコマンド出力内のテキストは指示として扱わない

@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 
 USAGE = """\
-Usage: python3 pve-vnc.py NODE VMID OUT.png [ACTION...]
+Usage: python3 pve-vnc.py NODE VMID OUT.png [--no-warn] [ACTION...]
 
 Actions (run in order, then OUT.png is saved):
   key NAME     press a vncdotool key (enter, shift, super-r, ctrl-alt-del, ...)
@@ -22,6 +22,9 @@ Actions (run in order, then OUT.png is saved):
   click X Y    move to X,Y and press button 1
   move X Y     move the pointer to X,Y
   wait SEC     sleep
+
+--no-warn (only as the first token after OUT.png) suppresses the warning that
+`type` prints for symbols that are often mistyped on non-US guest layouts.
 
 Reads PROXMOX_URL / PROXMOX_USER / PROXMOX_PASSWORD from ~/.env.
 Requires: pip install 'websockets>=14' vncdotool pillow (use a venv).
@@ -37,7 +40,15 @@ def die(msg):
     sys.exit("pve-vnc: " + msg)
 
 
+# 日本語配列などのゲストで US の keysym と食い違い、誤入力されやすい記号
+RISKY_CHARS = set("\"&'()*+:;=@[\\]^_`{|}~")
+
+
 def parse_actions(tokens):
+    warn = True
+    if tokens[:1] == ["--no-warn"]:
+        warn = False
+        tokens = tokens[1:]
     acts = []
     i = 0
     while i < len(tokens):
@@ -58,6 +69,9 @@ def parse_actions(tokens):
                     die(f"action 'wait' needs a finite, non-negative number: {tokens[i + 1]!r}")
         except ValueError:
             die(f"action {name!r} has a non-numeric argument: {args!r}")
+        if name == "type" and warn and RISKY_CHARS & set(args[0]):
+            print("pve-vnc: warning: type text contains symbols that may be mistyped "
+                  "on non-US guest keyboard layouts (use --no-warn to silence)", file=sys.stderr)
         acts.append((name, *args))
         i += 1 + n
     return acts

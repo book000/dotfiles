@@ -59,7 +59,7 @@ PROXMOX_USER=user@pam
 # 上記ユーザーのパスワード（API トークンは未対応）
 PROXMOX_PASSWORD=your-password-here
 
-# 使い捨て検証 VM 用(任意。pve-vm.sh が使う。VMID 9001-9099 / テンプレート 9000 を予約)
+# 使い捨て検証 VM 用(任意。pve-vm.sh が使う。VMID 9000-9099 をテンプレートエリア、9100-9199 を VM エリアとして予約)
 # 対象ノード名
 # PVE_NODE=pve
 # ディスク置き場(images を許可した大容量の dir ストレージ。容量の小さい local-lvm は避ける)
@@ -68,6 +68,9 @@ PROXMOX_PASSWORD=your-password-here
 # PVE_VERIFY_BRIDGE=vmbr0
 # テンプレートの VMID(省略時 9000)
 # PVE_VERIFY_TEMPLATE_VMID=9000
+# clone --mem / --cores の上限(省略時 4096 MB / 4 コア。start のホスト空きメモリガードは常に有効)
+# PVE_VERIFY_MAX_MEM_MB=4096
+# PVE_VERIFY_MAX_CORES=4
 # テンプレートの自動ログオンユーザー(テンプレート作成時に決めて設定する。GUI テストの schtasks /it で使う)
 # PVE_VERIFY_WIN_USER=your-windows-user
 # PVE_VERIFY_WIN_PASSWORD=your-windows-password

@@ -58,6 +58,10 @@ runs inside the worktree created here.
    Issue URL) with the trailing-digits pattern `[0-9]+$` — e.g. `167` → `167`,
    `https://github.com/owner/repo/issues/167` → `167`. If no digits can be
    extracted, stop and ask the user for a valid Issue number or URL.
+   If `$ARGUMENTS` is a URL of the form
+   `https://github.com/<owner>/<repo>/issues/<number>`, also remember its
+   `<owner>/<repo>` as `URL_REPO` — Phase 2 uses it as-is. For a bare number,
+   `URL_REPO` is unset and Phase 2 resolves the repository.
 2. Call `EnterWorktree(name: "issue-<number>")`.
    - On success, the session's working directory switches to
      `.claude/worktrees/issue-<number>` on a new branch (by default named
@@ -79,36 +83,76 @@ runs inside the worktree created here.
 
 ## Phase 2: Fetch the Issue
 
+Always pass `--repo` to `gh issue view`: without it `gh` resolves the
+repository from the checkout (`origin`), so on a fork the Issue number of the
+upstream (parent) repository is not found.
+
+### 2a. Resolve the repository
+
+- **URL input** (`URL_REPO` set in Phase 1): use `URL_REPO` as the only
+  candidate. Do not search any other repository.
+- **Bare number**: collect candidate repositories (`owner/repo`), dropping
+  duplicates:
+  1. `origin`: `gh-pr-target-repo.sh --origin`
+  2. The parent of `origin` when `origin` is a GitHub fork:
+     `gh repo view <origin owner/repo> --json isFork,parent` — if `isFork` is
+     true, take `parent.owner.login` / `parent.name`. If this command fails,
+     continue without a parent candidate and mention that in the final report.
+  3. The PR target: `gh-pr-target-repo.sh` (prefers `upstream`, else `origin`)
+
+### 2b. Fetch from each candidate
+
+For each candidate run:
+
 ```bash
-gh issue view "$ARGUMENTS" --json title,state,body,comments,author,url
+gh issue view <number> --repo <candidate> --json title,state,body,comments,author,url
 ```
 
-If this command fails (auth, network, issue doesn't exist) or the issue is
-not OPEN, stop here and report it to the user — do not guess at intent and
-continue. Turning a closed or nonexistent issue into a PR is not a warning-
-level situation, it's a reason to stop.
+Record the outcome per candidate:
 
-Extract `ISSUE_OWNER` and `ISSUE_REPO` from the returned `url` field
-(`https://github.com/<owner>/<repo>/issues/<number>`):
+- **Found**: the command succeeds and the returned `url` contains `/issues/`.
+  The fetch command also succeeds for a pull request number (the `url` then
+  contains `/pull/`); treat that as "not an Issue", not as found.
+- **Not found**: `gh` reports that the issue could not be resolved
+  (`Could not resolve to an issue or pull request`, HTTP 404), or the result
+  was a pull request.
+- **Error**: any other failure (authentication, network, rate limit, 5xx).
+  Keep the error text.
+
+Then decide:
+
+- **Exactly one found candidate**: adopt it.
+- **Several found candidates**: ask the user which repository's Issue is meant
+  with **AskUserQuestion**. Each option is the candidate's `owner/repo` plus
+  its Issue title.
+- **None found**: stop and report every candidate repository that was searched
+  with its outcome. If at least one candidate ended in **Error**, do not claim
+  the Issue does not exist; report each candidate's failure reason instead so
+  the user can fix authentication or connectivity and retry.
+
+If the adopted Issue is not OPEN (this applies to URL input too), stop here and
+report it to the user — do not guess at intent and continue. Turning a closed
+issue into a PR is not a warning-level situation, it's a reason to stop.
+
+### 2c. Fix `ISSUE_OWNER` / `ISSUE_REPO`
+
+Set `ISSUE_OWNER` and `ISSUE_REPO` from the **adopted candidate's** `owner/repo`
+(for URL input, that is `URL_REPO`). For a bare number, do not re-derive them
+from the returned `url`. Take `ISSUE_URL` from the adopted candidate's fetch
+result (the `url` field).
 
 ```bash
-# grep -oP (PCRE) does not work with macOS's BSD grep, so use sed -E for a portable form
-ISSUE_URL=$(gh issue view "$ARGUMENTS" --json url -q .url)
-ISSUE_OWNER=$(echo "$ISSUE_URL" | sed -E 's#.*github\.com/([^/]+)/.*#\1#')
-ISSUE_REPO=$(echo "$ISSUE_URL" | sed -E 's#.*github\.com/[^/]+/([^/]+)/issues/.*#\1#')
-if [ -z "$ISSUE_OWNER" ] || [ -z "$ISSUE_REPO" ]; then
-  echo "ERROR: failed to extract owner/repo from Issue URL: $ISSUE_URL" >&2
-  exit 1
-fi
+ISSUE_OWNER=<owner of the adopted candidate>
+ISSUE_REPO=<repo of the adopted candidate>
+ISSUE_URL=<url field of the adopted fetch result>
 ```
 
-If extraction fails, stop and report it to the user — every later phase
-that targets a specific repository (`gh issue comment`, `gh pr create`,
-`gh pr view`, `pr-health-monitor`) depends on
-`ISSUE_OWNER`/`ISSUE_REPO` being correct. **`ISSUE_OWNER`/`ISSUE_REPO` is
-the repository the Issue actually lives in — this is what determines the PR
-destination in every later phase, regardless of whether the local checkout
-is a fork.**
+If no candidate could be adopted, stop and report it to the user — every later
+phase that targets a specific repository (`gh issue comment`, `gh pr create`,
+`gh pr view`, `pr-health-monitor`) depends on `ISSUE_OWNER`/`ISSUE_REPO` being
+correct. **`ISSUE_OWNER`/`ISSUE_REPO` is the repository the Issue actually lives
+in — this is what determines the PR destination in every later phase,
+regardless of whether the local checkout is a fork.**
 
 ### Rebase onto the correct base branch (fork scenario)
 
