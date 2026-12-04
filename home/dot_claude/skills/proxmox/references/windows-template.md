@@ -1,14 +1,14 @@
 # Building the Windows 11 throwaway template (one time)
 
-Building the template is a one-time action. It consumes host CPU, RAM, and disk for the duration of the install, so it needs explicit user approval before starting. Do not start it on your own initiative.
+Building a template is a one-time action. It consumes host CPU, RAM, and disk for the duration of the install, so it needs explicit user approval before starting. Do not start it on your own initiative.
 
-Result: VMID `9000`, name `vmv-template-win11`, tag `vm-verify`, converted to a template with 2048 MiB RAM, 2 cores and a 64 GiB disk on `PVE_VERIFY_STORAGE`. Throwaway VMs are full clones of it.
+VMIDs are split into two areas: templates live in the template area `9000-9099`, throwaway VMs and template builds live in the VM area `9100-9199`. The template is therefore built as an ordinary VM in the VM area (`pve-vm.sh nextid` gives a free VMID) and then converted with `pve-vm.sh to-template <vmid> --name vmv-template-win11`, which full-clones it into a free template-area VMID (`9000` when free) with tags `vm-verify;vmv-template`. Result: a template named `vmv-template-win11` with 2048 MiB RAM, 2 cores and a 64 GiB disk on `PVE_VERIFY_STORAGE`. Throwaway VMs are full clones of it (`pve-vm.sh clone [TEMPLATE_VMID]`; the default source is `PVE_VERIFY_TEMPLATE_VMID`, default `9000`).
 
 Verified on Proxmox VE 9.2 with `Win11_25H2_Japanese_x64.iso` (Windows 11 Pro, build 26200) and virtio-win 0.1.285. A real build took about 87 minutes from first boot to a responding guest agent at 2048 MiB (roughly 25 minutes of Setup file copy and install, 30 minutes of offline servicing at 0 to 94%, then about 30 minutes of specialize and OOBE including downloading updates over the network). Plan for 90 minutes.
 
 ## Prerequisites
 
-- Memory headroom on the host. Use `memory.available` from `GET /nodes/<node>/status`, not `memory.free` (free excludes reclaimable cache and is much too low on a host that has been up for a while). Start only if `available` minus the VM memory is at least 2 GiB, and abort (stop VM 9000) if `available` drops under 1.5 GiB or swap use grows past 256 MiB during the install.
+- Memory headroom on the host. Use `memory.available` from `GET /nodes/<node>/status`, not `memory.free` (free excludes reclaimable cache and is much too low on a host that has been up for a while). Start only if `available` minus the VM memory is at least 2 GiB, and abort (stop the build VM) if `available` drops under 1.5 GiB or swap use grows past 256 MiB during the install.
 - A directory storage with images content for the disks (`PVE_VERIFY_STORAGE`), not the small `local-lvm`. The EFI and TPM disks can live there too.
 - On an ISO storage: a Windows 11 multi-edition ISO and `virtio-win.iso`. Find the exact volume names with `GET /nodes/<node>/storage/<iso-storage>/content?content=iso`.
 - A tool that can write an ISO: `xorriso`, `genisoimage` or `mkisofs`. If none is installed and there is no sudo, `pip install pycdlib` into a venv works (pure Python; the helper below uses it).
@@ -180,11 +180,11 @@ OpenSSH is not installed (not needed: everything goes through the guest agent).
 
 ## Create the VM
 
-Equivalent of `qm create`: `POST /nodes/<node>/qemu` through `pve-api.sh` (a manual one-time step, not a `pve-vm.sh` subcommand; guards do not apply, so double-check the VMID is 9000 and unused). Each line is one `--data-urlencode`.
+Equivalent of `qm create`: `POST /nodes/<node>/qemu` through `pve-api.sh` (a manual one-time step, not a `pve-vm.sh` subcommand; guards do not apply, so take the VMID from `pve-vm.sh nextid` and double-check that it is inside 9100-9199 and unused). Each line is one `--data-urlencode`.
 
 ```text
-vmid=9000
-name=vmv-template-win11
+vmid=<VMID from pve-vm.sh nextid>
+name=vmv-build-win11
 tags=vm-verify
 ostype=win11
 machine=q35
@@ -205,7 +205,7 @@ boot=order=ide2;scsi0
 vga=std
 ```
 
-Wait for the returned UPID with `pve-vm.sh wait-task <UPID>` (it only checks task status, so it is safe to use here). Then `POST /nodes/<node>/qemu/9000/status/start`.
+Wait for the returned UPID with `pve-vm.sh wait-task <UPID>` (it only checks task status, so it is safe to use here). Then `POST /nodes/<node>/qemu/<vmid>/status/start`.
 
 ## Install
 
@@ -220,14 +220,55 @@ Wait for the returned UPID with `pve-vm.sh wait-task <UPID>` (it only checks tas
 2. `agent/exec` runs as SYSTEM. Its output is Shift-JIS bytes mislabeled as UTF-8: decode with `iconv -f utf-8 -t latin1 | iconv -f cp932 -t utf-8`. The logon user is visible through `GET .../agent/get-users`.
 3. Interactive session test: `schtasks /create /tn t /tr "<cmd>" /sc once /st 00:00 /it /ru <user> /f` then `schtasks /run /tn t` works at 2048 MiB (the command ran as the auto-logon user and wrote the file). Over VNC, symbols such as backslash, colon and pipe can come out wrong on the Japanese keyboard layout: type only ASCII letters and digits there and do real work through `agent/exec`.
 4. Shut the guest down (`POST .../status/shutdown`) and wait for `stopped` (about 1 to 2 minutes).
-5. Detach the install media and fix the boot order in one call: `PUT /nodes/<node>/qemu/9000/config` with `delete=ide0,ide2,ide3` and `boot=order=scsi0`. Confirm no `ide*` entry remains and that `name` and `tags` are intact.
-6. Convert: `POST /nodes/<node>/qemu/9000/template`. The result is read-only; `pve-vm.sh clone` makes full clones into `PVE_VERIFY_STORAGE`. Then delete the uploaded `vmv-autounattend.iso` from the ISO storage and the local copy, which contains the password.
+5. Detach the install media and fix the boot order in one call: `PUT /nodes/<node>/qemu/<vmid>/config` with `delete=ide0,ide2,ide3` and `boot=order=scsi0`. Confirm no `ide*` entry remains and that `name` and `tags` are intact.
+6. Convert: with the build VM stopped, run `pve-vm.sh to-template <vmid> --name vmv-template-win11`. It prints the template VMID in `9000-9099`. The template is read-only; `pve-vm.sh clone` makes full clones into `PVE_VERIFY_STORAGE`. The build VM is kept: once the template is confirmed, `pve-vm.sh destroy <vmid>`. Then delete the uploaded `vmv-autounattend.iso` from the ISO storage and the local copy, which contains the password. The script never deletes a template: removing an old template is a manual action that needs the user's approval. Warning: `pve-vm.sh sweep --destroy` without `--older-than` also destroys in-progress build VMs (for example `vmv-build-*`) in the VM area, so use `--older-than` or promote the build with `to-template` first.
 
 Security note: every clone shares the one known admin password and auto-logon with UAC off, and sits on `PVE_VERIFY_BRIDGE` (default `vmbr0`, normally the production bridge). For untrusted software, put the clones on an isolated bridge or VLAN, or add a Proxmox firewall rule that blocks them from the production network.
 
 Sysprep is not used: clones get a new MAC from Proxmox and keep the same Windows identity, which is acceptable for short-lived lab VMs that are never joined to a domain.
 
-A template cannot be edited in place. To refresh it, rebuild VMID 9000 with this procedure, after the user approves replacing the old one.
+A template cannot be edited in place. To refresh it, build a new VM in the VM area with this procedure (or `clone` the old template, change it, and `to-template` it again) and convert it into a new template-area VMID, then delete the old template by hand after the user approves.
+
+## Agent resilience (delayed start and recovery)
+
+Observed: after a reboot the QEMU guest agent sometimes did not start by itself. Run once in the template (before shutting it down), as an administrator:
+
+```text
+sc.exe config QEMU-GA start= delayed-auto
+sc.exe failure QEMU-GA reset= 0 actions= restart/5000/restart/5000/restart/5000
+```
+
+The first makes the service start after the other automatic services; the second restarts it after each of the first three failures (5 s delay, counter never reset). Whether they cure the missing-agent symptom is unverified. Fallback when `pve-vm.sh wait-agent` times out: open the console (VNC `type`, IME off) and run `Start-Service QEMU-GA`.
+
+## Windows Firewall dialog
+
+An unsigned server binary started for the first time makes Windows show the "Allow access" firewall dialog on the interactive desktop, which blocks the test until someone clicks it (whether this also delays the command itself is unverified). Pre-create an inbound allow rule for each tool in the template instead, for example:
+
+```text
+netsh advfirewall firewall add rule name="vmv-mediamtx" dir=in action=allow program="C:\tools\mediamtx\mediamtx.exe" enable=yes profile=any
+```
+
+Use the real program path (or `protocol=TCP localport=<port>` for a port rule). Keep the rules inside the template so clones inherit them.
+
+## Second template: toolchain and GPU passthrough
+
+A toolchain template (for building and running native apps, optionally with a passed-through GPU) is a second template built the same way: clone the base template into the VM area, add the following, shut down, then `to-template` it with a distinct name such as `vmv-template-win11-dev`. Use it with `pve-vm.sh clone <its VMID>`.
+
+Contents:
+
+- MSYS2 UCRT64 with `git` installed (`pacman -S git`, needed by CMake `FetchContent`) and the compiler toolchain.
+- A version-pinned FFmpeg build.
+- MediaMTX (or the media server your app talks to), with an inbound firewall rule (see above).
+- PowerShell 7.
+- PATH entries for all of the above, set machine-wide so SYSTEM and the auto-logon user both see them.
+- The agent delayed start and recovery settings (see above).
+
+GPU passthrough notes:
+
+- Add the device to the build or clone VM with a `hostpciN` entry. Setting `hostpci` through the API needs `root@pam`; whether the configured `PROXMOX_USER` is enough is unverified.
+- Only one running VM can use a given `hostpci` device. `pve-vm.sh start` refuses to boot a VM when another running VM uses the same device (best-effort check, Proxmox decides finally), so stop the other VM first. Run one such VM at a time.
+- The NVIDIA driver must be installed from the interactive session (for example `pve-vm.sh run-detached <vmid> --gui -- <installer> -s`, or by hand on the console), not as a silent installer started from the SYSTEM guest agent: such a run exited with code 9 once (cause unverified; interactive installation steps and the use of `root@pam` are unverified on this host).
+- A VM with PCI passthrough cannot take a RAM snapshot; take `snapshot` only while it is stopped (unverified).
 
 ## Memory sizing (measured)
 
@@ -239,4 +280,4 @@ All runs used this template, 2 vCPU, `cpu=host`, Windows 11 Pro 25H2 build 26200
 | 1536 MiB | Boots and the agent answers (about 46 s), but the `schtasks /it` task stayed in the Running state with no `cmd.exe` process in the user session, in two separate boots (10 minutes after boot the second time). Guest showed about 280 MB free of 1.5 GB and about 320 pages/s of paging. Not usable. |
 | 1024 MiB | Boots to the desktop and the agent answers (about 42 s), then `guest-exec` calls time out and the agent soon reports `not running`. Not usable. |
 
-So 2048 MiB is the lowest tested value that passes the whole check (boot, agent, exec, interactive task). The clone memory can be raised up to 4096 with `--mem` for heavier apps; `pve-vm.sh` refuses above that.
+So 2048 MiB is the lowest tested value that passes the whole check (boot, agent, exec, interactive task). The clone memory can be raised up to 4096 with `--mem` for heavier apps; `pve-vm.sh` refuses above `PVE_VERIFY_MAX_MEM_MB` (default 4096; raise it in the environment or `~/.env` only with the user's approval).

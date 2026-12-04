@@ -135,6 +135,11 @@ jobs:
         background: true
         run: bash tests/unit/test_pve_vm.sh
 
+      - name: Run pve-vnc unit test
+        id: run-pve-vnc-unit-test
+        background: true
+        run: bash tests/unit/test_pve_vnc.sh
+
       - name: Wait for unit tests
         wait:
           - run-install-sh-unit-test
@@ -160,3 +165,4 @@ jobs:
           - run-write-session-state-unit-test
           - run-rtk-hook-hash-unit-test
           - run-pve-vm-unit-test
+          - run-pve-vnc-unit-test
