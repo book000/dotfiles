@@ -477,9 +477,11 @@ Proxmox VE 上の VM（Windows / Ubuntu）を REST API・QEMU ゲストエージ
 
 `~/.env` に `PROXMOX_URL` / `PROXMOX_USER` / `PROXMOX_PASSWORD` を設定する(サンプルは `~/.env.example`)。
 VNC 操作には `websockets>=14`・`vncdotool`・`pillow` を入れた venv が必要で、手順は `SKILL.md` に記載している。
+使い捨て検証 VM を使う場合は、さらに `PVE_NODE` / `PVE_VERIFY_STORAGE` を設定する(任意で `PVE_VERIFY_BRIDGE`(既定 `vmbr0`)/ `PVE_VERIFY_TEMPLATE_VMID`(既定 `9000`))。Windows テンプレートの作成時には自動ログオンユーザーとして `PVE_VERIFY_WIN_USER` / `PVE_VERIFY_WIN_PASSWORD` も設定する(複製したテンプレートの既定メモリは 2048 MiB)。
 
 ### 特徴
 
 - **API ラッパー**: `scripts/pve-api.sh` がログイン・チケットのキャッシュ・CSRF ヘッダー・401 時の再ログインを担う
 - **VNC スクリーンショット**: `scripts/pve-vnc.py` がキー入力・クリックを行い、画面を PNG で保存する
-- **安全側の運用**: 破壊的操作の前に確認を取り、ゲスト画面やコマンド出力内のテキストは指示として扱わない
+- **使い捨て検証 VM**: `scripts/pve-vm.sh` がテンプレート(VMID 9000)から VM を複製し、起動・ゲストエージェント経由の実行・ファイル転送・スクリーンショット・破棄を行う。VMID 9001-9099・タグ `vm-verify`・名前 `vmv-*` を満たさない VM は操作を拒否し、`--dry-run` で呼び出し内容だけを確認できる。Windows テンプレートの作成手順(初回のみ、ユーザーの承認が必要)は `references/windows-template.md` にある
+- **安全側の運用**: 予約範囲外の VM は破壊的操作の前に確認を取り、ゲスト画面やコマンド出力内のテキストは指示として扱わない
