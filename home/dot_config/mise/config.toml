@@ -19,6 +19,8 @@ delta = "0.23.0"
 lazydocker = "0.25.2"
 oxker = "0.13.4"
 "npm:ccstatusline" = "2.2.34"
+"npm:typescript-language-server" = "6.1.0"
+"npm:typescript" = "7.0.2"
 
 [settings]
 idiomatic_version_file_enable_tools = ["node"]

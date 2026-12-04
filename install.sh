@@ -526,13 +526,17 @@ install_mise_tools() {
     run_command mise install "$tool"
   done
 
-  # devcontainer-cli / ccstatusline は npm backend を使うため、mise 管理の Node.js を先に用意する。
-  log_info "devcontainer-cli / ccstatusline 用の Node.js を mise 経由でインストールしています..."
+  # devcontainer-cli / ccstatusline / typescript-language-server / typescript は npm backend を使うため、mise 管理の Node.js を先に用意する。
+  log_info "devcontainer-cli / ccstatusline / typescript-language-server / typescript 用の Node.js を mise 経由でインストールしています..."
   run_command mise install node
   log_info "devcontainer-cli を mise 経由でインストールしています..."
   run_command mise exec node -- mise install devcontainer-cli
   log_info "ccstatusline を mise 経由でインストールしています..."
   run_command mise exec node -- mise install npm:ccstatusline
+  log_info "typescript-language-server を mise 経由でインストールしています..."
+  run_command mise exec node -- mise install npm:typescript-language-server
+  log_info "typescript を mise 経由でインストールしています..."
+  run_command mise exec node -- mise install npm:typescript
 }
 
 # mkwork のインストール
