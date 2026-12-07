@@ -35,6 +35,14 @@ else
   FAILED=1
 fi
 
+echo "Testing Claude Code Claude-drafted feedback drafts are disabled..."
+if jq -e '.feedbackDrafts == "off"' home/dot_claude/private_settings.json >/dev/null; then
+  echo "✅ Claude Code Claude-drafted feedback drafts are disabled"
+else
+  echo "❌ feedbackDrafts must be \"off\" in Claude settings"
+  FAILED=1
+fi
+
 echo "Testing legacy Claude limit-unlocked implementation is removed..."
 if [ -e home/dot_claude/scripts/limit-unlocked ]; then
   echo "❌ Legacy Claude limit-unlocked implementation still exists"
