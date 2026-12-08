@@ -38,6 +38,7 @@ This skill itself is a thin dispatcher: it only fetches the Issue, adjusts the b
      - The change is confined to a single file or very few files
      - It requires no design decisions such as choosing an architecture or implementation approach (typical examples: typo fixes, config value changes, wording fixes, small additions following an existing pattern)
      - There is no ambiguity in interpreting the Issue body
+     - No real-environment verification is likely needed: a change that depends on an OS-specific API or permission model, on the structure of a real external-service page or response, on the executing account or real machine configuration, or whose premises are guessed rather than measured is not small-scale; route it to `issue-pr-deep`. The target repository declares verification environments in a `Verification Environment` section of its `AGENTS.md` (or `CLAUDE.md`)
    - When in doubt, always choose the safe side (`issue-pr-deep`)
    - Add a one-line reason for the choice and proceed directly to the next phase without asking questions
 5. Judge the scale of all verified Issues together, and choose the deep path if even one Issue meets the deep conditions. Delegate all identities according to the result.

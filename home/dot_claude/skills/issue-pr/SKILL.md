@@ -233,6 +233,7 @@ Judge "small-scale" only if **all** of the following hold:
   typo fix, a config/version value change, a doc wording fix, a small
   addition that follows an existing pattern.
 - The Issue body itself has no ambiguity of interpretation.
+- No real-environment verification is likely needed: a change that depends on an OS-specific API or permission model, on the structure of a real external-service page or response, on the executing account or real machine configuration, or whose premises are guessed rather than measured is not small-scale; route it to `issue-pr-deep`.
 
 When unsure, do **not** judge it small-scale — default to the safe
 (`issue-pr-deep`) side.
