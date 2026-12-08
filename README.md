@@ -184,7 +184,7 @@ Codex CLI では custom slash command の代わりに user scope の skill を�
 - `$i-have-adhd`: ADHD の読み手向けに、行動優先・番号付き手順・進捗明示の出力へ切り替えます。`stop adhd mode` または `normal mode` で解除します。
 - `$deep-review <pr-number-or-url>`: 複数観点で変更をレビューします。
 - `$lite-review <pr-number-or-url>`: 重点観点を短時間でレビューします。
-- `$issue-pr-deep <issue-number-or-url>` / `$issue-pr-lite <issue-number-or-url>`: 規模に応じて Issue から PR を作成します。
+- `$issue-pr-deep <issue-number-or-url>` / `$issue-pr-lite <issue-number-or-url>`: 規模に応じて Issue から PR を作成します。実環境でしか確認できない変更は deep に回し、対象リポジトリの `Verification Environment` 節に従って検証します。PR 本文の `Verification: pending` の間は draft のままにし、ready にしません。
 - `$glitchtip-pr-deep <issue-id>` / `$glitchtip-pr-lite <issue-id>`: 規模に応じて GlitchTip issue から PR を作成します。
 - `$pr-cleanup <pr-number-or-url>`: マージ済み PR の後処理を行います。
 - `$wait-for-copilot-review <pr-number-or-url>` / `$wait-for-pr-close <pr-number-or-url>`: PR の状態を durable event として監視します。PR watcher は detached 起動を行わず、persistent terminal の foreground `watch` または resume fallback を使います。watcher は GlitchTip callback descriptor を受け付けず、保存・実行もしません。merge 後の GlitchTip Resolve は `$resume-pr-monitor` の後に user が明示的に開始する verified GlitchTip flow でのみ行います。
@@ -224,6 +224,8 @@ GitHub の issue を確認し、対応のためのブランチを作成して PR
 9. **ブランチ作成・実装**: Conventional Branch 名でブランチを作成し、plan を実行
 10. **検証・ローカルコードレビュー**: 動作確認と `/deep-review` を実施
 11. **PR 作成**: PR を作成し、CI 確認・Copilot レビュー対応まで行う
+
+OS 固有の API や権限、外部サービスの実レスポンス、実行アカウントや実機構成に依存する変更、または前提が推測の変更は、spec の段階で「実環境の検証が必要」と判定して `issue-pr-deep` で扱います。検証環境は対象リポジトリの `AGENTS.md`(なければ `CLAUDE.md`)の `Verification Environment` 節から読み、宣言がなければ質問して停止します。PR 本文には `Verification: <pending|done|waived|not-required>` の 1 行を書き、`pending` の間は draft で作成して `/pr-health-monitor` も ready にしません。検証できない事象は、理由と本番での観測方法を書いて `waived` にできます。
 
 **使用例:**
 
