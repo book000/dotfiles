@@ -140,6 +140,11 @@ jobs:
         background: true
         run: bash tests/unit/test_pve_vnc.sh
 
+      - name: Run code-clarity skill unit test
+        id: run-code-clarity-skill-unit-test
+        background: true
+        run: bash tests/unit/test_code_clarity_skill.sh
+
       - name: Wait for unit tests
         wait:
           - run-install-sh-unit-test
@@ -166,3 +171,4 @@ jobs:
           - run-rtk-hook-hash-unit-test
           - run-pve-vm-unit-test
           - run-pve-vnc-unit-test
+          - run-code-clarity-skill-unit-test

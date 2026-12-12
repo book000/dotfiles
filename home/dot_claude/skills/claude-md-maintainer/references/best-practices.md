@@ -18,6 +18,7 @@ A good CLAUDE.md covers the following categories, without gaps or excess. Catego
 ## How to write a good CLAUDE.md
 
 - **Be concrete**: instead of "handle errors appropriately," write a verifiable, concrete rule such as "return errors as `Result<T, E>`; never use `panic!`."
+- **Specify structure, prohibitions, and prerequisites**: state concretely the structure (entry points, layers, where state is stored, external dependencies), the approaches that must not be used, and the preconditions required before work starts, instead of only build steps.
 - **List only commands/files that actually exist**: references to nonexistent commands or removed files induce incorrect behavior at execution time.
 - **Be concise**: omit redundant explanations and obvious content (e.g. "Git is a version control system"). Focus on points where the agent actually gets confused or makes mistakes.
 - **Pair recommended/discouraged**: presenting "Recommended: X" / "Discouraged: Y" side by side makes it easier for the agent to decide.

@@ -73,6 +73,7 @@ Codex CLI provides command-equivalent workflows as skills, not arbitrary custom 
 - `$wait-for-copilot-review` / `$wait-for-pr-close`: watch for a PR review or close as a durable event.
 - `$check-container-status`: check the state of Docker Compose projects.
 - `$agents-md-maintainer`: maintain the agent guidance in `AGENTS.md`.
+- `$code-clarity`: keep code simple by deciding whether a change is needed, preferring existing code, and running a deletion pass over the diff.
 - `$rtk`: refer to the RTK usage instructions.
 - `$trilium`: run the Trilium integration procedure.
 - `$i-have-adhd`: switch to output that puts actions first, with numbered steps and explicit progress, for readers with ADHD.

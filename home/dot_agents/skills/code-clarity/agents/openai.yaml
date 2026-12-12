@@ -1,0 +1,4 @@
+interface:
+  display_name: "Code Clarity"
+  short_description: "Write and review code with fewer, clearer concepts."
+  default_prompt: "Review this change for derivable state, redundant error types, needless branches, and outcome-focused tests."

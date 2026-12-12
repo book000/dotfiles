@@ -63,6 +63,14 @@ Rules that apply regardless of language.
 - A comparison or golden-output test must be sensitive to the behavior under test: inspect what the fixture actually produces and confirm a plausible bug would change it.
 - Every test run must be bounded and exit; leave no watch modes, dev servers, or background processes behind.
 
+## Design Clarity
+
+- Before adding a concept (field, state, error type, branch, type, seam, setting), check whether it can be derived from facts that already exist; add it only if it cannot.
+- Fold failures that lead to the same recovery action into one path, and never turn diagnostic detail into control state.
+- Add a seam (interface, injection point) only where behavior actually changes, and test outcomes rather than call order.
+- After implementing, reread the whole diff and run a deletion pass: remove whatever can go without changing behavior.
+- For large changes and design decisions, read the `code-clarity` skill.
+
 ## Editing
 
 - Do not do mass edits with a regex; searching by pattern is fine, but read and change each site deliberately, since identical text can mean different things.
