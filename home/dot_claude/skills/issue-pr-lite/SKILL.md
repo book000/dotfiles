@@ -35,6 +35,8 @@ dispatcher's Phase 2.5 judgment assumed (e.g. it turns out to require a
 design decision), stop and tell the user — do not silently keep going down
 the lite path if it no longer fits. Recommend switching to `issue-pr-deep`.
 
+After implementing, run the `code-clarity` deletion pass before verification: reread the whole diff and look for derivable fields, branches that produce the same response, wrappers that only forward calls, branches guarding situations that need no handling, comments that only restate the code, and tests that only verify internal call order. Remove what you find without changing behavior.
+
 ## Phase 4: Create Branch
 
 Same logic as `issue-pr-deep`'s Phase 10 (branch rename from the

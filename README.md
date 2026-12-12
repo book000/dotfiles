@@ -189,6 +189,7 @@ Codex CLI では custom slash command の代わりに user scope の skill を�
 - `$pr-cleanup <pr-number-or-url>`: マージ済み PR の後処理を行います。
 - `$wait-for-copilot-review <pr-number-or-url>` / `$wait-for-pr-close <pr-number-or-url>`: PR の状態を durable event として監視します。PR watcher は detached 起動を行わず、persistent terminal の foreground `watch` または resume fallback を使います。watcher は GlitchTip callback descriptor を受け付けず、保存・実行もしません。merge 後の GlitchTip Resolve は `$resume-pr-monitor` の後に user が明示的に開始する verified GlitchTip flow でのみ行います。
 - `$check-container-status [directory]`: Docker Compose プロジェクトの状態を確認します。
+- `$code-clarity`: コードの設計の明快さ(責務の所有者、導出できる状態、失敗の分類、API の小ささ、テストの観点)を確認し、不要な概念を削るための指針を参照します。
 - `$agents-md-maintainer`: `AGENTS.md` のエージェント向けガイダンスを保守します。
 - `$rtk`: RTK の利用手順を参照します。
 - `$trilium`: Trilium 連携の手順を実行します。
@@ -200,6 +201,10 @@ skill を更新しても Codex CLI の一覧に反映されない場合は、Cod
 ### i-have-adhd
 
 `/i-have-adhd` を実行すると、行動優先・番号付き手順・進捗明示の出力へ切り替えます。`stop adhd mode` または `normal mode` で解除します。スキルは `home/dot_claude/skills/i-have-adhd/SKILL.md` として管理されます。
+
+### code-clarity
+
+設計の明快さを保つための skill です。新しいフィールド、状態、エラー型、分岐、型、設定を足す変更や、読みにくくなったコードの整理で参照され、`coding-common.md` の Design Clarity 節と `issue-pr-deep` / `issue-pr-lite` から呼ばれます。スキルは `home/dot_claude/skills/code-clarity/SKILL.md` として管理され、Codex 向けは `home/dot_agents/skills/code-clarity/` に置かれます(`references/` は両方で同一に保ち、`tests/unit/test_code_clarity_skill.sh` が検証します)。
 
 ### issue-pr
 
@@ -224,6 +229,8 @@ GitHub の issue を確認し、対応のためのブランチを作成して PR
 9. **ブランチ作成・実装**: Conventional Branch 名でブランチを作成し、plan を実行
 10. **検証・ローカルコードレビュー**: 動作確認と `/deep-review` を実施
 11. **PR 作成**: PR を作成し、CI 確認・Copilot レビュー対応まで行う
+
+`issue-pr-deep` は plan の前に設計の確認(`code-clarity` 基準)を行い、`issue-pr-deep` / `issue-pr-lite` はどちらも実装後に不要な追加を削る削除パスを実施します。
 
 OS 固有の API や権限、外部サービスの実レスポンス、実行アカウントや実機構成に依存する変更、または前提が推測の変更は、spec の段階で「実環境の検証が必要」と判定して `issue-pr-deep` で扱います。検証環境は対象リポジトリの `AGENTS.md`(なければ `CLAUDE.md`)の `Verification Environment` 節から読み、宣言がなければ質問して停止します。PR 本文には `Verification: <pending|done|waived|not-required>` の 1 行を書き、`pending` の間は draft で作成して `/pr-health-monitor` も ready にしません。検証できない事象は、理由と本番での観測方法を書いて `waived` にできます。
 
