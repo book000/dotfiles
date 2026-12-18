@@ -433,7 +433,7 @@ install_apt_packages() {
 }
 
 # mise のバージョン (Renovate で追跡するため固定文字列として記述する)
-MISE_VERSION="v2026.12.8"
+MISE_VERSION="v2026.12.9"
 
 # mise のインストール
 install_mise() {
