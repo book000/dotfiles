@@ -75,7 +75,7 @@ A finding is blocking if it is a deletion or merge that lets a realistic bug go 
 
 ## Phase 5: Prove the tests work
 
-For every keeper that a deletion or merge relies on, and every new or repaired test: break the production code, confirm the intended test fails for the intended reason, restore, and confirm `git diff` shows no production change. For an expected-failure test, confirm it fails because of the reported bug.
+For every keeper that a deletion or merge relies on, and every new or repaired test: record `git diff`, break the production code, confirm the intended test fails for the intended reason, undo only the mutation (never `git checkout` / `git restore` on the file), and confirm `git diff` matches the recorded output. For an expected-failure test, confirm it fails because of the reported bug.
 
 Use a mutation testing tool only if the project already has one, on the changed scope only; mutation score is not a KPI. Sub-agents that mutate code work in a private copy in a temporary directory (running no git write commands there), never concurrently in the same worktree.
 
@@ -87,7 +87,7 @@ Use a mutation testing tool only if the project already has one, on the changed 
 
 Loop back to Phases 3-5 until all completion criteria hold, for at most 3 iterations of Phases 3-6:
 
-- Verification has no open blocking finding.
+- Verification has no open blocking finding, and nothing changed after the last verification round (list any such change as unverified in the report; this criterion then counts as unmet).
 - The suite is green except documented pre-existing failures and expected-failure bugs.
 - Every mutation check was caught.
 - No coverage drop is unexplained.
