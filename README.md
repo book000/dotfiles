@@ -206,6 +206,10 @@ skill を更新しても Codex CLI の一覧に反映されない場合は、Cod
 
 設計の明快さを保つための skill です。新しいフィールド、状態、エラー型、分岐、型、設定を足す変更や、読みにくくなったコードの整理で参照され、`coding-common.md` の Design Clarity 節と `issue-pr-deep` / `issue-pr-lite` から呼ばれます。スキルは `home/dot_claude/skills/code-clarity/SKILL.md` として管理され、Codex 向けは `home/dot_agents/skills/code-clarity/` に置かれます(`references/` は両方で同一に保ち、`tests/unit/test_code_clarity_skill.sh` が検証します)。
 
+### test-audit
+
+`/test-audit [path]` で、プロジェクト(または指定パス配下)のテストコードをすべて見直します。専用ブランチのワークツリー上で、価値の低いテストの削除と統合、弱いテストの修正、不足するテストの追加を行い、別のサブエージェントによる検証とテスト実行を経てから、PR を作成するかを確認します。スキルは `home/dot_claude/skills/test-audit/SKILL.md`、判断基準は同じディレクトリの `references/criteria.md` で管理されます。
+
 ### issue-pr
 
 GitHub の issue を確認し、対応のためのブランチを作成して PR を作成する Claude Code コマンドです。
