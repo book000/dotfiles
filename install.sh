@@ -513,7 +513,7 @@ install_mise_tools() {
     "maven"
     "ripgrep"
     "yq"
-    "github:jdx/jactionlint"
+    "github:jdx/arbitre"
     "hadolint"
     "shfmt"
     "delta"
