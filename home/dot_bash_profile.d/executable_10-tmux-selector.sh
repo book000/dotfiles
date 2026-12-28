@@ -85,7 +85,9 @@ tmux_session_selector() {
   # fzf 入力（タブ区切り 4 カラム）: DISPLAY<TAB>TYPE<TAB>KEY<TAB>PANE_ID
   # DISPLAY を先頭カラムにすることで --with-nth=1 を使え、fzf の古いバージョンでの
   # フィールド番号の曖昧さ（--with-nth=3 の誤動作）を回避できる
-  local detailed_options=""
+  # 先頭に置き、fzf の初期カーソルを新規セッション作成にする。
+  # セッション0件でも必ず NEW を出す（即 new-session はしない）
+  local detailed_options="Create New Session: [new] Create a new tmux session"$'\t'"NEW"$'\t'"__new__"$'\t'
   if [[ -n "$sessions" ]]; then
     local sname sattached swindows screated
     local attach_status pane_id cwd cmd display
@@ -173,13 +175,9 @@ tmux_session_selector() {
       display="${display//$'\t'/ }"
       # KEY は session_name。tmux のターゲット指定は "${session_name}:" で厳密に扱う
       # フィールド順: DISPLAY<TAB>TYPE<TAB>KEY<TAB>PANE_ID
-      detailed_options+="$display"$'\t'"SESSION"$'\t'"$sname"$'\t'"$pane_id"$'\n'
+      detailed_options+=$'\n'"$display"$'\t'"SESSION"$'\t'"$sname"$'\t'"$pane_id"
     done
   fi
-
-  # セッション0件でも必ず NEW を出す（即 new-session はしない）
-  # フィールド順: DISPLAY<TAB>TYPE<TAB>KEY<TAB>PANE_ID（PANE_IDは空）
-  detailed_options+="Create New Session: [new] Create a new tmux session"$'\t'"NEW"$'\t'"__new__"$'\t'
 
   # ACTION（任意）
   local extra_actions

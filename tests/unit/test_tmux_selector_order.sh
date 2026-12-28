@@ -38,8 +38,7 @@ cat > "$TEST_DIR/bin/fzf" <<'EOF'
 #!/bin/bash
 
 cat > "$TMUX_FZF_CAPTURE"
-IFS= read -r selected < "$TMUX_FZF_CAPTURE"
-printf '%s\n' "$selected"
+awk -F '\t' '$2 == "SESSION" { print; exit }' "$TMUX_FZF_CAPTURE"
 EOF
 
 cat > "$TEST_DIR/bin/tput" <<'EOF'
@@ -63,6 +62,13 @@ export TMUX_TEST_ATTACHED="$TEST_DIR/attached"
 # shellcheck disable=SC1090,SC1091
 source "$SELECTOR_SCRIPT"
 
+fail() {
+  echo "❌ $1 failed"
+  shift
+  printf '%s\n' "$@"
+  exit 1
+}
+
 run_case() {
   local case_name="$1"
   local session_list="$2"
@@ -76,6 +82,10 @@ run_case() {
 
   actual="$(awk -F '\t' '$2 == "SESSION" { print $3 }' "$TMUX_FZF_CAPTURE")"
   attached="$(cat "$TMUX_TEST_ATTACHED")"
+  [[ "$(head -n1 "$TMUX_FZF_CAPTURE" | cut -f2)" == NEW ]] ||
+    fail "$case_name: new session option is listed first" "$(cat "$TMUX_FZF_CAPTURE")"
+  ! grep -qx '' "$TMUX_FZF_CAPTURE" ||
+    fail "$case_name: no blank entry" "$(cat "$TMUX_FZF_CAPTURE")"
   if [[ "$actual" == "$expected" && "$attached" == "$expected_attach:" ]]; then
     echo "✅ $case_name passed"
   else
@@ -115,13 +125,6 @@ run_case \
   'agentctl-z'
 
 # --- 代替画面の切り替えを fzf より前に出す（クライアントの注入を発動させない）---
-
-fail() {
-  echo "❌ $1 failed"
-  shift
-  printf '%s\n' "$@"
-  exit 1
-}
 
 printf '%s\n' 'only|0|1|0' >"$TMUX_TEST_SESSIONS"
 
